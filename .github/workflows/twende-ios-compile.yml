@@ -1,0 +1,25 @@
+name: Twende native iOS compile
+
+on:
+  push:
+    branches: [codex/twende-native-ios-1.0.0]
+    paths:
+      - mobile/ios/**
+      - .github/workflows/twende-ios-compile.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [TwendeRider, TwendeFleet]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile native source without signing or uploading
+        run: bash mobile/ios/scripts/check-build.sh "${{ matrix.scheme }}"

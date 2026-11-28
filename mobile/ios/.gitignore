@@ -1,0 +1,14 @@
+Config/Local.xcconfig
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.ipa
+*.xcarchive/
+*.p12
+*.p8
+*.mobileprovision
+*.cer
+__pycache__/
+*.pyc
+.DS_Store

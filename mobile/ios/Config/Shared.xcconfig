@@ -1,0 +1,11 @@
+// Source defaults. Local.xcconfig is ignored by git.
+MARKETING_VERSION = 1.0.0
+CURRENT_PROJECT_VERSION = 1
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+SWIFT_VERSION = 5.0
+TARGETED_DEVICE_FAMILY = 1
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+// Set this only after the matching mobile API has been deployed and reviewed.
+TWENDE_API_BASE_URL = https:/$()/api-not-configured.invalid
+#include? "Local.xcconfig"
