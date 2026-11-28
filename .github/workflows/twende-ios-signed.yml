@@ -1,0 +1,114 @@
+name: Twende iOS signed IPA
+
+# Export only. Richard must see and approve actual latest-build screenshots
+# before any separately authorized App Store Connect or TestFlight upload.
+
+on:
+  push:
+    branches: [ios/2026-11-28-native-app]
+    paths:
+      - mobile/ios/**
+      - .github/workflows/twende-ios-signed.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: twende-ios-signing-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  signed-ipa:
+    name: Sign and verify Rider and Fleet
+    if: >-
+      github.repository == 'Richardkalambata/Twiyende-fleet-' &&
+      github.ref == 'refs/heads/ios/2026-11-28-native-app' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: macos-26
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      TWENDE_TEAM_ID: 559XDG3DY9
+      TWENDE_SIGNING_CERTIFICATE_COMMON_NAME: 'Apple Distribution: Richard Kalambata (559XDG3DY9)'
+      TWENDE_RIDER_PROFILE_UUID: b42e0a4a-75d5-4ec1-b321-c9cbecea7ab1
+      TWENDE_RIDER_PROFILE_NAME: Twende App Store
+      TWENDE_FLEET_PROFILE_UUID: cbb2cffa-2547-4c09-bcf9-a7104cabac5c
+      TWENDE_FLEET_PROFILE_NAME: Twende Fleet App Store
+      TWENDE_API_ORIGIN: ${{ vars.TWENDE_IOS_API_ORIGIN }}
+      TWENDE_BUILD_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+    steps:
+      - name: Check out the exact build revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test signing and verification safeguards
+        run: python3 -m unittest discover -s mobile/ios/tests -p 'test_*.py' -v
+
+      - name: Verify the current release source before signing
+        run: python3 mobile/ios/scripts/check-source-baseline.py
+
+      - name: Check required configuration (names only)
+        env:
+          HAS_DISTRIBUTION_P12: ${{ secrets.TWENDE_IOS_DISTRIBUTION_P12_BASE64 != '' }}
+          HAS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.TWENDE_IOS_DISTRIBUTION_P12_PASSWORD != '' }}
+          HAS_RIDER_PROFILE: ${{ secrets.TWENDE_IOS_RIDER_PROFILE_BASE64 != '' }}
+          HAS_FLEET_PROFILE: ${{ secrets.TWENDE_IOS_FLEET_PROFILE_BASE64 != '' }}
+        run: python3 mobile/ios/scripts/check-ci-configuration.py
+
+      - name: Confirm Xcode and the device SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      # Signing secrets are exposed only to this installation process.
+      # It creates its own temporary keychain password and never exports it.
+      - name: Install and validate the distribution identity and both profiles
+        env:
+          TWENDE_IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.TWENDE_IOS_DISTRIBUTION_P12_BASE64 }}
+          TWENDE_IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.TWENDE_IOS_DISTRIBUTION_P12_PASSWORD }}
+          TWENDE_IOS_RIDER_PROFILE_BASE64: ${{ secrets.TWENDE_IOS_RIDER_PROFILE_BASE64 }}
+          TWENDE_IOS_FLEET_PROFILE_BASE64: ${{ secrets.TWENDE_IOS_FLEET_PROFILE_BASE64 }}
+        run: python3 mobile/ios/scripts/install-ci-signing.py
+
+      - name: Archive, export locally, and verify both signed IPAs
+        run: bash mobile/ios/scripts/archive-export.sh
+
+      - name: Save verified Rider IPA and metadata
+        id: rider-artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: TwendeRider-1.0.0-build1-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            mobile/ios/build/distribution/TwendeRider/export/TwendeRider-1.0.0-1.ipa
+            mobile/ios/build/distribution/TwendeRider/verified-build.json
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Save verified Fleet IPA and metadata
+        id: fleet-artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: TwendeFleet-1.0.0-build1-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            mobile/ios/build/distribution/TwendeFleet/export/TwendeFleet-1.0.0-1.ipa
+            mobile/ios/build/distribution/TwendeFleet/verified-build.json
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Publish actual-build details and artifact download links
+        env:
+          TWENDE_RIDER_ARTIFACT_URL: ${{ steps.rider-artifact.outputs.artifact-url }}
+          TWENDE_FLEET_ARTIFACT_URL: ${{ steps.fleet-artifact.outputs.artifact-url }}
+        run: python3 mobile/ios/scripts/write-ci-summary.py
+
+      - name: Remove temporary signing material
+        if: always()
+        run: python3 mobile/ios/scripts/cleanup-ci-signing.py

@@ -12,10 +12,17 @@ must not be described as metadata verified from a signed IPA.
 | TwendeRider | Twende | com.modernmindsettechnologies.twende | 1.0.0 | 1 |
 | TwendeFleet | Twende Fleet | com.modernmindsettechnologies.twendefleet | 1.0.0 | 1 |
 
-Apple Developer membership is confirmed by the owner. The Team ID, distribution
-identity/private key and two profiles have not been supplied to this build.
+Apple Developer membership, Team ID and public signing selectors are confirmed
+by the owner. The private-key identity and profile files still need to be
+installed through the repository secrets described below.
 No Apple account credentials are stored in the project. No App Store Connect
 upload is part of the build scripts or compilation workflow.
+
+**Richard must see and approve the full actual latest-build screenshot set
+before any App Store Connect or TestFlight upload. No approval has been given.**
+No screenshots from these native builds are available yet. The pending capture
+inventory and evidence requirements are in
+[APP_STORE_SCREENSHOTS.md](APP_STORE_SCREENSHOTS.md).
 
 ### Source provenance
 
@@ -24,8 +31,56 @@ The baseline is `Richardkalambata/Twiyende-fleet-` commit
 `twende-android-auth` (also the head of `twende-cloudflare` when inspected).
 Its GitHub Vercel status reports a completed deployment. **The currently live
 production alias and its exact deployed revision have not been verified.**
-The default `main` branch and attached text snapshot are older. This work is
-isolated on `codex/twende-native-ios-1.0.0`.
+The default `main` branch and attached text snapshot are older. The native work
+started on `codex/twende-native-ios-1.0.0`. The signing work continues on
+`ios/2026-11-28-native-app`, based on native commit
+`8cb22d229518bf7023a1003db0c7a8cd0747e10f` (both unsigned native targets compiled
+successfully in GitHub Actions).
+
+On November 28, 2026, a fresh fetch of every repository branch still showed
+`twende-android-auth` and `twende-cloudflare` at `80bb407810ec88e068f4142cebc58763a2af77de`.
+No newer release-source branch head was found. Its commit timestamp is
+November 27, 2026 at 10:06:22 p.m. America/New_York (November 28 at 03:06:22 UTC).
+The attached text snapshot identifies the older November 19 revision
+`d9c77864bcb2acabb1afe466559c6e474c797257` on `cursor/twende-fare-app-c78b`.
+
+Material changes in the recovered release source compared with that snapshot:
+
+| Area | Older uploaded snapshot | Recovered release source |
+| --- | --- | --- |
+| PIN sign-in | Four-digit PINs, process-local login-attempt tracking | Six-digit PINs, database-backed rate limiting, account-status and production checks |
+| Sessions | One session cookie | Separate Rider, conductor and operator cookies, role-bound session tokens and role-specific logout |
+| Operator verification | No production SMS challenge implementation | Required production SMS verification, bounded challenges and PIN-proof recheck before session creation |
+| PIN recovery | No recovery action module | Dedicated recovery actions and six-digit replacement PIN checks |
+| Payments | Demo simulated provider | Explicit production payment guards and a separate confirmation journal; real payment provider remains unconfigured |
+| Shifts | Start/end shift already existed | Transactional shift handling, assignment locking, expiration cleanup, notifications and tighter request checks |
+| Android apps | No Android project in the attachment | Rider/Fleet flavors, role-aware routes and QR scanning integration |
+
+This comparison describes repository source. The SwiftUI clients use the
+recovered authentication/service contracts; they still require the native
+business-flow implementation listed below. Source freshness is not proof of
+full native feature parity or of the live deployment's exact revision.
+
+`source-baseline.json` records the release and native-foundation commits.
+Before signing, `check-source-baseline.py` checks the exact checked-out SHA,
+both commits' ancestry, and the current remote heads of both release branches.
+If either release branch changes, is missing, or cannot be checked, signing
+stops so that the newer source can be reviewed and incorporated first.
+The archive embeds the exact checked-out commit in `TwendeSourceCommit` inside
+the signed app's `Info.plist`; verification reads it back from the exported IPA
+and compares it with the workflow's source SHA. This is an auditable build
+identifier, not an independent proof of every source-to-binary transformation.
+
+### First iOS version numbers
+
+Both targets intentionally use `CFBundleShortVersionString=1.0.0` and
+`CFBundleVersion=1`. The Android release source currently declares Rider
+`0.1.2` / versionCode `3` and Fleet `0.1.0` / versionCode `1`; these are separate
+platform release sequences. Starting the first iOS release at `1.0.0` build `1`
+does not select an older source revision. If that same iOS version/build has
+already been uploaded for either bundle ID, use an unused higher build number
+for that app before another upload. The workflow fixes and verifies the agreed
+numbers and disables Xcode's automatic version/build renumbering.
 
 ## Implemented in source
 
@@ -63,8 +118,10 @@ isolated on `codex/twende-native-ios-1.0.0`.
 6. Finalize privacy declarations, privacy manifests where applicable, permission
    text, account deletion, encryption declarations and reviewer access based on
    the actual complete build.
-7. Configure signing, archive/export both apps, then inspect the actual IPAs with
-   `scripts/verify-ipa.py`. Uploading to TestFlight is a later owner action.
+7. Add the signing secrets and API-origin variable below, then run the prepared
+   signing workflow. A successful export is inspected by `scripts/verify-ipa.py`.
+   Signing does not complete the release gates above. Uploading to TestFlight
+   is a later owner action.
 
 ## Open the project on a Mac
 
@@ -97,6 +154,107 @@ The GitHub workflow `Twende native iOS compile` performs this unsigned check on
 macOS. It has read-only repository permission and no Apple upload/signing step.
 Only a completed workflow result establishes whether that revision compiled.
 
+## GitHub Actions signing — configured November 28, 2026
+
+The owner confirmed Apple Developer membership, both registered bundle IDs,
+and the following public signing selectors. These are workflow configuration;
+the actual certificate and embedded profiles are checked when the build runs.
+
+| Selector | Configured value |
+| --- | --- |
+| Apple Team ID | `559XDG3DY9` |
+| Apple team / individual seller | Richard Kalambata |
+| Certificate common name | `Apple Distribution: Richard Kalambata (559XDG3DY9)` |
+| Rider profile name | `Twende App Store` |
+| Rider profile UUID | `b42e0a4a-75d5-4ec1-b321-c9cbecea7ab1` |
+| Fleet profile name | `Twende Fleet App Store` |
+| Fleet profile UUID | `cbb2cffa-2547-4c09-bcf9-a7104cabac5c` |
+
+### Required repository secrets
+
+In [repository Settings → Secrets and variables → Actions](https://github.com/Richardkalambata/Twiyende-fleet-/settings/secrets/actions),
+create these **repository** secrets (not Codespaces or Dependabot secrets):
+
+| Exact secret name | Signing file or value to store privately in GitHub |
+| --- | --- |
+| `TWENDE_IOS_DISTRIBUTION_P12_BASE64` | Base64 of the complete password-protected `.p12` containing the distribution certificate **and its matching private key**. |
+| `TWENDE_IOS_DISTRIBUTION_P12_PASSWORD` | The password for that `.p12`. |
+| `TWENDE_IOS_RIDER_PROFILE_BASE64` | Base64 of the downloaded `Twende App Store` `.mobileprovision`. |
+| `TWENDE_IOS_FLEET_PROFILE_BASE64` | Base64 of the downloaded `Twende Fleet App Store` `.mobileprovision`. |
+
+Do not put these values, private keys, or signing files in source control or
+chat. Base64 is an encoding, not encryption. A downloaded `.cer` alone cannot
+sign: the private key generated with the certificate's CSR must also be in the
+`.p12`. This workflow needs neither an Apple account password nor an App Store
+Connect API key. Its keychain password is generated on the runner. An APNs
+server key is separate and is not needed to sign/export these apps.
+
+### Required non-secret repository variable
+
+In [the Variables tab](https://github.com/Richardkalambata/Twiyende-fleet-/settings/variables/actions),
+add `TWENDE_IOS_API_ORIGIN`: the approved HTTPS backend origin with the matching
+native API, without a path, credentials, query, fragment, or nonstandard port.
+The workflow deliberately has no assumed production-host fallback. It validates
+the origin's form and verifies the value embedded in each signed app. That does
+not establish backend deployment, API availability, or working transactions.
+
+### Run and download
+
+The workflow is `.github/workflows/twende-ios-signed.yml`, named
+**Twende iOS signed IPA**. A relevant push to `ios/2026-11-28-native-app`
+starts it. If signing configuration is missing, it fails before installing an
+identity and names every missing secret/variable in the run summary.
+
+After adding the configuration, open that existing run under **Actions →
+Twende iOS signed IPA → Re-run jobs → Re-run all jobs**. This reruns the same
+source commit. The workflow also declares `workflow_dispatch`, but GitHub's
+**Run workflow** button may be absent while the workflow exists only on this
+branch. Re-running the push run does not require changes to `main`.
+
+On success, the run summary contains actual artifact download links and the
+bundle ID, version, build, Team ID, profile UUID/name, certificate expiration,
+certificate SHA-256 fingerprint, and IPA SHA-256. The two artifact names are:
+
+```text
+TwendeRider-1.0.0-build1-signed-<run-id>-<attempt>
+TwendeFleet-1.0.0-build1-signed-<run-id>-<attempt>
+```
+
+Each downloadable ZIP contains its `.ipa` and `verified-build.json`. The IPAs
+are named `TwendeRider-1.0.0-1.ipa` and `TwendeFleet-1.0.0-1.ipa`. Artifact
+downloads require GitHub access and expire after the configured 30-day
+retention period. These names describe future outputs; a signed download does
+not exist until the run successfully exports, verifies, and saves it.
+
+### What the workflow checks
+
+1. Signing-helper tests pass, the recorded source is still the current release
+   baseline, all four secret names are configured, and the API
+   origin is a usable HTTPS-origin setting.
+2. Both supplied profiles match the exact UUIDs, names, bundle IDs, iOS
+   platform, team, validity dates, App Store distribution type and production
+   Push Notifications entitlement. If Push Notifications was enabled after
+   generating a profile, regenerate it and update the workflow's public UUID
+   selector and corresponding secret.
+3. A temporary macOS keychain contains exactly one usable private-key identity
+   that both profiles authorize, with the expected certificate name and Team
+   ID. Its actual SHA-1 selects Xcode signing; its actual SHA-256 is passed to
+   the final-IPA verifier.
+4. Xcode archives both native targets at `1.0.0` build `1`, then exports with
+   `method=app-store-connect`, `destination=export`. There is no upload command
+   and no automatic provisioning access.
+5. `verify-ipa.py` examines each exported IPA, checks its code signature and
+   embedded metadata/profile, and derives the actual signing-leaf fingerprint.
+   The source SHA read from the signed app is compared with the exact checked-out
+   commit; the workflow run URL is supplied by CI. Neither implies independent
+   source-to-binary reproducibility verification.
+6. Only the two verified IPAs and their public JSON reports are saved as build
+   artifacts. Cleanup restores the keychain search list and removes the
+   temporary identity, profiles and decoded signing material even on failure.
+
+The runner does not check Apple's live certificate revocation/account state.
+Successful signing does not guarantee App Store processing, review or acceptance.
+
 ## Apple account information to collect
 
 | Item | Where to find it | Purpose |
@@ -126,9 +284,9 @@ distribution identity and both profiles on the Mac. Set these nonsecret
 selectors in that Mac's shell:
 
 ```sh
-export TWENDE_TEAM_ID='YOURTEAMID'
+export TWENDE_TEAM_ID='559XDG3DY9'
 export TWENDE_API_ORIGIN='https://YOUR-VERIFIED-API-HOST'
-export TWENDE_RIDER_PROFILE='Twende Rider App Store'
+export TWENDE_RIDER_PROFILE='Twende App Store'
 export TWENDE_FLEET_PROFILE='Twende Fleet App Store'
 # Optional: an unambiguous installed certificate identity selector.
 export TWENDE_SIGNING_IDENTITY='Apple Distribution'
@@ -144,9 +302,9 @@ upload, not by tapping an App Store-signed IPA download.
 Expected output paths, **only after a successful export**, are:
 
 ```text
-mobile/ios/build/distribution/TwendeRider/export/*.ipa
+mobile/ios/build/distribution/TwendeRider/export/TwendeRider-1.0.0-1.ipa
 mobile/ios/build/distribution/TwendeRider/verified-build.json
-mobile/ios/build/distribution/TwendeFleet/export/*.ipa
+mobile/ios/build/distribution/TwendeFleet/export/TwendeFleet-1.0.0-1.ipa
 mobile/ios/build/distribution/TwendeFleet/verified-build.json
 ```
 
@@ -164,6 +322,7 @@ From the repository root:
 npm ci --ignore-scripts --no-audit --no-fund
 npm run typecheck
 node --test tests/mobile-api-request.test.mjs
+python3 -m unittest discover -s mobile/ios/tests -p 'test_*.py' -v
 ```
 
 The new routes are `/api/mobile/v1/session`, `/api/mobile/v1/overview`, and
@@ -181,3 +340,8 @@ feature flag must be enabled only for a reviewed backend deployment.
 - [APNs key creation](https://developer.apple.com/help/account/keys/create-a-private-key/)
 - [Current Apple upload requirements](https://developer.apple.com/news/upcoming-requirements/)
 - [GitHub-hosted macOS runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+- [Installing signing assets on GitHub macOS runners](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
+- [Re-running GitHub Actions jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+- [When GitHub reads secrets](https://docs.github.com/en/actions/reference/security/secrets)
+- [Workflow event and manual-run requirements](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+- [Xcode profile location](https://developer.apple.com/documentation/xcode-release-notes/xcode-16-release-notes)

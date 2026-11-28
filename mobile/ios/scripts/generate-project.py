@@ -47,6 +47,7 @@ def main():
             'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': '$(MARKETING_VERSION)',
             'CFBundleVersion': '$(CURRENT_PROJECT_VERSION)', 'LSRequiresIPhoneOS': True,
             'TwendeAPIBaseURL': '$(TWENDE_API_BASE_URL)',
+            'TwendeSourceCommit': '$(TWENDE_SOURCE_COMMIT)',
             'NSCameraUsageDescription': 'Scan the QR code displayed on a Twende bus to select its bus number.',
             'NSLocationWhenInUseUsageDescription': 'Show your location and nearby Twende buses on the map.',
             'UILaunchScreen': {}, 'UISupportedInterfaceOrientations': ['UIInterfaceOrientationPortrait'],

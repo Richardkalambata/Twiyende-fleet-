@@ -1,0 +1,7 @@
+{
+  "repository": "Richardkalambata/Twiyende-fleet-",
+  "release_commit": "80bb407810ec88e068f4142cebc58763a2af77de",
+  "release_branches": ["twende-android-auth", "twende-cloudflare"],
+  "native_foundation_commit": "8cb22d229518bf7023a1003db0c7a8cd0747e10f",
+  "older_snapshot_commit": "d9c77864bcb2acabb1afe466559c6e474c797257"
+}

@@ -24,6 +24,8 @@
 	<true/>
 	<key>TwendeAPIBaseURL</key>
 	<string>$(TWENDE_API_BASE_URL)</string>
+	<key>TwendeSourceCommit</key>
+	<string>$(TWENDE_SOURCE_COMMIT)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the QR code displayed on a Twende bus to select its bus number.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
