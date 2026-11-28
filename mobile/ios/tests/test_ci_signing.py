@@ -132,7 +132,9 @@ class SigningCleanupTests(unittest.TestCase):
 
     def test_restores_keychain_list_and_removes_only_temporary_root(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary) / 'twende-ios-signing'
+            # macOS exposes its temp directory through /var -> /private/var.
+            # Match the cleanup helper's canonical RUNNER_TEMP path.
+            root = Path(temporary).resolve() / 'twende-ios-signing'
             root.mkdir()
             (root / 'state.json').write_text(json.dumps({'version': 1, 'original_keychains': ['/original.keychain'],
                                                         'installed_profiles': []}))
@@ -149,7 +151,7 @@ class SigningCleanupTests(unittest.TestCase):
 
     def test_cleanup_rejects_profile_paths_outside_xcode_cache(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary) / 'twende-ios-signing'
+            root = Path(temporary).resolve() / 'twende-ios-signing'
             root.mkdir()
             outside = Path(temporary) / 'do-not-delete.mobileprovision'
             outside.write_bytes(b'keep')
