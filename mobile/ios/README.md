@@ -13,8 +13,13 @@ must not be described as metadata verified from a signed IPA.
 | TwendeFleet | Twende Fleet | com.modernmindsettechnologies.twendefleet | 1.0.0 | 1 |
 
 Apple Developer membership, Team ID and public signing selectors are confirmed
-by the owner. The private-key identity and profile files still need to be
-installed through the repository secrets described below.
+by the owner. On November 28, 2026, the owner reported adding all four required
+`TWENDE_IOS_` signing secrets. Their contents are not read back from GitHub;
+the signing job validates the identity and profiles when it can proceed.
+The required native API origin is still unverified. Both known live hosts
+returned 404 for all three native routes in the latest read-only checks.
+See [NATIVE_API_DEPLOYMENT.md](NATIVE_API_DEPLOYMENT.md) for the evidence,
+required backend configuration and deployment order.
 No Apple account credentials are stored in the project. No App Store Connect
 upload is part of the build scripts or compilation workflow.
 
@@ -118,8 +123,9 @@ numbers and disables Xcode's automatic version/build renumbering.
 6. Finalize privacy declarations, privacy manifests where applicable, permission
    text, account deletion, encryption declarations and reviewer access based on
    the actual complete build.
-7. Add the signing secrets and API-origin variable below, then run the prepared
-   signing workflow. A successful export is inspected by `scripts/verify-ipa.py`.
+7. Verify the deployed native API and configure the API-origin variable below,
+   then run the prepared signing workflow with the four owner-supplied secrets.
+   A successful export is inspected by `scripts/verify-ipa.py`.
    Signing does not complete the release gates above. Uploading to TestFlight
    is a later owner action.
 
@@ -173,7 +179,11 @@ the actual certificate and embedded profiles are checked when the build runs.
 ### Required repository secrets
 
 In [repository Settings → Secrets and variables → Actions](https://github.com/Richardkalambata/Twiyende-fleet-/settings/secrets/actions),
-create these **repository** secrets (not Codespaces or Dependabot secrets):
+the workflow uses these **repository** secrets (not Codespaces or Dependabot secrets).
+
+The owner reported all four names below as added on November 28, 2026. They do
+not need to be added again unless the signing job identifies a missing or
+invalid input. This table records the exact workflow contract.
 
 | Exact secret name | Signing file or value to store privately in GitHub |
 | --- | --- |
@@ -195,8 +205,15 @@ In [the Variables tab](https://github.com/Richardkalambata/Twiyende-fleet-/setti
 add `TWENDE_IOS_API_ORIGIN`: the approved HTTPS backend origin with the matching
 native API, without a path, credentials, query, fragment, or nonstandard port.
 The workflow deliberately has no assumed production-host fallback. It validates
-the origin's form and verifies the value embedded in each signed app. That does
-not establish backend deployment, API availability, or working transactions.
+the origin's form, then runs `scripts/check-api-origin.py` before installing any
+signing identity. The three native GET routes must return the expected private
+JSON 401 response for an unauthenticated caller, and `/api/health` must return
+200 with `ready: true`. Redirects, homepage HTML, missing/disabled routes and
+failed health checks stop signing. Requests use normal TLS verification and
+send no credentials or mutation requests. The probe does not establish the
+deployed source SHA, authenticated sign-in, operator SMS or working transactions;
+those require the integration checks in [NATIVE_API_DEPLOYMENT.md](NATIVE_API_DEPLOYMENT.md).
+The exported IPA verifier separately checks the origin embedded in each app.
 
 ### Run and download
 
@@ -205,11 +222,18 @@ The workflow is `.github/workflows/twende-ios-signed.yml`, named
 starts it. If signing configuration is missing, it fails before installing an
 identity and names every missing secret/variable in the run summary.
 
-After adding the configuration, open that existing run under **Actions →
-Twende iOS signed IPA → Re-run jobs → Re-run all jobs**. This reruns the same
-source commit. The workflow also declares `workflow_dispatch`, but GitHub's
-**Run workflow** button may be absent while the workflow exists only on this
-branch. Re-running the push run does not require changes to `main`.
+After verifying the backend and adding the configuration, start a run of the
+latest reviewed branch revision. A job rerun uses the original run's source
+commit; do not rerun an older job that lacks the new API preflight. The workflow
+declares `workflow_dispatch`, but GitHub's **Run workflow** button may be absent
+while the workflow exists only on this branch. In that case, publishing the
+reviewed deployment-verification update to this branch starts a new push run
+without changing `main`. Report that exact source SHA before starting it.
+
+The API-readiness update uses `[skip actions]` in its commit message to honor
+the owner's instruction to wait for a verified backend before running the
+signed workflow. Its 49 helper tests passed locally; no new macOS build is
+claimed for that update. The later build must run all checks normally.
 
 On success, the run summary contains actual artifact download links and the
 bundle ID, version, build, Team ID, profile UUID/name, certificate expiration,
@@ -230,7 +254,8 @@ not exist until the run successfully exports, verifies, and saves it.
 
 1. Signing-helper tests pass, the recorded source is still the current release
    baseline, all four secret names are configured, and the API
-   origin is a usable HTTPS-origin setting.
+   origin is a usable HTTPS-origin setting. Before any signing credentials are
+   installed, the live native API and database health probes must also pass.
 2. Both supplied profiles match the exact UUIDs, names, bundle IDs, iOS
    platform, team, validity dates, App Store distribution type and production
    Push Notifications entitlement. If Push Notifications was enabled after
