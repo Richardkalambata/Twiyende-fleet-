@@ -1,0 +1,145 @@
+name: Twende Cloudflare native API
+
+# Deploy only the existing user-confirmed Worker. This job has no Apple
+# credentials, IPA signing step, App Store Connect upload or TestFlight upload.
+on:
+  push:
+    branches: [ios/2026-11-28-native-app]
+    paths:
+      - .github/workflows/twende-cloudflare-native-api.yml
+      - scripts/cloudflare-native-api.py
+      - tests/test_cloudflare_native_api.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: twende-cloudflare-native-api
+  cancel-in-progress: false
+
+jobs:
+  deploy-native-api:
+    name: Deploy and verify the native API on the existing Worker
+    if: >-
+      github.repository == 'Richardkalambata/Twiyende-fleet-' &&
+      github.ref == 'refs/heads/ios/2026-11-28-native-app' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI: 'true'
+      NEXT_TELEMETRY_DISABLED: '1'
+      WRANGLER_SEND_METRICS: 'false'
+      TWENDE_API_ORIGIN: https://twende-fleet-refresh.richardkalambata495.workers.dev
+    steps:
+      - name: Check out the exact deployment revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test deployment and API verification safeguards
+        run: |
+          python3 -m unittest discover -s tests -p 'test_cloudflare_native_api.py' -v
+          python3 -m unittest discover -s mobile/ios/tests -p 'test_api_origin.py' -v
+
+      - name: Verify the recovered release source is still current
+        run: python3 mobile/ios/scripts/check-source-baseline.py
+
+      - name: Check Cloudflare credential configuration (names only)
+        env:
+          HAS_CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          inputs = [('HAS_CF_API_TOKEN', 'CLOUDFLARE_API_TOKEN'),
+                    ('HAS_CF_ACCOUNT_ID', 'CLOUDFLARE_ACCOUNT_ID')]
+          missing = [name for flag, name in inputs if os.environ.get(flag) != 'true']
+          if missing:
+              message = 'Cloudflare deployment is blocked. Add these repository Actions secrets: ' + ', '.join(missing)
+              print('::error::' + message)
+              with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as stream:
+                  stream.write('### Cloudflare credentials required\n\n' + message + '\n\nNo Worker was changed.\n')
+              raise SystemExit(1)
+          print('Both required Cloudflare secret names are configured; contents and access are checked separately.')
+          PY
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install the locked dependencies
+        run: npm ci --include=dev --no-audit --no-fund
+
+      - name: Test native request validation
+        run: node --test tests/mobile-api-request.test.mjs
+
+      - name: Build the complete Cloudflare Worker including all native routes
+        run: npm run build:cloudflare
+
+      - name: Inspect the existing Worker and prepare a preserving deployment config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 scripts/cloudflare-native-api.py prepare --output-dir "$RUNNER_TEMP/twende-cloudflare"
+
+      - name: Deploy the reviewed bundle to the exact existing Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 scripts/cloudflare-native-api.py check --output-dir "$RUNNER_TEMP/twende-cloudflare"
+          umask 077
+          # Wrangler can print live plaintext variables in configuration diffs.
+          # Keep raw CLI output private; never echo or publish this log.
+          if node_modules/.bin/opennextjs-cloudflare deploy \
+            --config "$RUNNER_TEMP/twende-cloudflare/wrangler.json" -- \
+            --keep-vars --tag "native-${GITHUB_SHA}" \
+            --message "Twende-native-API-${GITHUB_SHA}" \
+            > "$RUNNER_TEMP/twende-cloudflare/deploy.log" 2>&1; then
+            printf 'Cloudflare deployment command completed; verifying its actual version and settings next.\n'
+          else
+            printf '::error::Cloudflare deployment command failed. Raw output is withheld because configuration diffs can contain private runtime values. No successful deployment is claimed.\n'
+            exit 1
+          fi
+
+      - name: Verify the deployed version and preserved settings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 scripts/cloudflare-native-api.py verify --output-dir "$RUNNER_TEMP/twende-cloudflare"
+
+      - name: Verify the live native routes and database health
+        run: python3 mobile/ios/scripts/check-api-origin.py
+
+      - name: Save the public deployment evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Twende-Cloudflare-native-api-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/twende-cloudflare/deployment-report.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove private deployment state and logs
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import shutil
+          root = Path(os.environ['RUNNER_TEMP']).resolve()
+          target = root / 'twende-cloudflare'
+          if target.is_symlink():
+              target.unlink()
+          elif target.is_dir():
+              shutil.rmtree(target)
+          PY
