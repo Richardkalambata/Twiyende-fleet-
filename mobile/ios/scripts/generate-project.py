@@ -34,6 +34,7 @@ def main():
     config_ref = obj('shared-config', 'isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Shared.xcconfig; sourceTree = SOURCE_ROOT;')
     privacy_ref = obj('privacy-manifest', 'isa = PBXFileReference; lastKnownFileType = text.xml; path = Twende/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT;')
     product_refs = []
+    asset_refs = []
     target_ids = []
     for flavor, display, bundle in [
         ('Rider', 'Twende', 'com.modernmindsettechnologies.twende'),
@@ -64,13 +65,20 @@ def main():
         sources_phase = obj(name + ':sources', f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({", ".join(build_files)},); runOnlyForDeploymentPostprocessing = 0;')
         frameworks = obj(name + ':frameworks', 'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;')
         privacy_build = obj(name + ':privacy-build', f'isa = PBXBuildFile; fileRef = {privacy_ref};')
-        resources = obj(name + ':resources', f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({privacy_build},); runOnlyForDeploymentPostprocessing = 0;')
+        # Each target compiles only its own AppIcon catalog. Both catalogs use
+        # the same set name, so including both in one target would be ambiguous.
+        asset_path = f'Twende/{flavor}/Assets.xcassets'
+        asset_ref = obj(name + ':assets', f'isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = {quoted(asset_path)}; sourceTree = SOURCE_ROOT;')
+        asset_refs.append(asset_ref)
+        asset_build = obj(name + ':assets-build', f'isa = PBXBuildFile; fileRef = {asset_ref};')
+        resources = obj(name + ':resources', f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({privacy_build}, {asset_build},); runOnlyForDeploymentPostprocessing = 0;')
         configurations = []
         for config in ['Debug', 'Release']:
             flags = ('DEBUG ' if config == 'Debug' else '') + ('FLEET_APP' if flavor == 'Fleet' else '')
             settings = {
                 'PRODUCT_BUNDLE_IDENTIFIER': bundle, 'PRODUCT_NAME': name,
                 'INFOPLIST_FILE': f'Config/{flavor}-Info.plist', 'GENERATE_INFOPLIST_FILE': 'NO',
+                'ASSETCATALOG_COMPILER_APPICON_NAME': 'AppIcon',
                 'CODE_SIGN_ENTITLEMENTS': 'Config/Twende.entitlements',
                 'APNS_ENVIRONMENT': 'development' if config == 'Debug' else 'production',
                 'SWIFT_ACTIVE_COMPILATION_CONDITIONS': '$(inherited) ' + flags,
@@ -104,7 +112,8 @@ def main():
 '''
         (ROOT / 'Twende.xcodeproj/xcshareddata/xcschemes' / f'{name}.xcscheme').write_text(scheme)
     products_group = obj('products', f'isa = PBXGroup; children = ({", ".join(product_refs)},); name = Products; sourceTree = "<group>";')
-    main_group = obj('main-group', f'isa = PBXGroup; children = ({source_group}, {config_ref}, {privacy_ref}, {products_group},); sourceTree = "<group>";')
+    assets_group = obj('assets', f'isa = PBXGroup; children = ({", ".join(asset_refs)},); name = Assets; sourceTree = "<group>";')
+    main_group = obj('main-group', f'isa = PBXGroup; children = ({source_group}, {assets_group}, {config_ref}, {privacy_ref}, {products_group},); sourceTree = "<group>";')
     project_configs = []
     for config in ['Debug', 'Release']:
         project_configs.append(obj('project:' + config, f'isa = XCBuildConfiguration; buildSettings = {{ CLANG_ENABLE_MODULES = YES; SDKROOT = iphoneos; ENABLE_USER_SCRIPT_SANDBOXING = YES; }}; name = {config};'))
