@@ -1,9 +1,26 @@
-# Native API deployment required before iOS signing
+# Native API deployment history and integration checks
 
-## Verified status — November 28, 2026
+## Current status — November 29, 2026
 
-There is currently **no verified production value** for the GitHub repository
-variable `TWENDE_IOS_API_ORIGIN`. Do not infer one from a working homepage.
+The native API is now deployed and verified on the official production origin:
+`https://twende-fleet-refresh.richardkalambata495.workers.dev`.
+[Cloudflare deployment evidence](../../docs/cloudflare-native-api-deployment.md)
+records source commit `619914ec560bf0ff80d62e9015b026797d71e3e0`, the active
+version and successful public probes. All three valid-role native GETs return
+the expected JSON 401, and health returns 200 with `ready: true`.
+Richard can set this exact origin as the repository Actions variable
+`TWENDE_IOS_API_ORIGIN`; the signing workflow reads `vars.TWENDE_IOS_API_ORIGIN`.
+
+The investigation below is historical. Its missing-route findings and Vercel
+access discussion are superseded by the confirmed Cloudflare deployment.
+Authenticated sign-in, business transactions and the other integration checks
+remain separate. No App Store Connect or TestFlight upload is authorized until
+Richard has seen and approved both complete actual latest-build screenshot sets.
+
+## Historical verified status — November 28, 2026
+
+At that time there was **no verified production value** for the GitHub repository
+variable `TWENDE_IOS_API_ORIGIN`. A working homepage alone was insufficient.
 The owner has reported all four signing secrets as added; the backend origin
 is a separate prerequisite.
 

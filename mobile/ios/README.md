@@ -16,10 +16,15 @@ Apple Developer membership, Team ID and public signing selectors are confirmed
 by the owner. On November 28, 2026, the owner reported adding all four required
 `TWENDE_IOS_` signing secrets. Their contents are not read back from GitHub;
 the signing job validates the identity and profiles when it can proceed.
-The required native API origin is still unverified. Both known live hosts
-returned 404 for all three native routes in the latest read-only checks.
-See [NATIVE_API_DEPLOYMENT.md](NATIVE_API_DEPLOYMENT.md) for the evidence,
-required backend configuration and deployment order.
+The official Cloudflare native API was deployed and verified on November 29,
+2026. All three native routes return the expected unauthenticated JSON 401
+for passenger, operator and conductor roles; `/api/health` returns 200 with
+`ready: true`. The verified origin is
+`https://twende-fleet-refresh.richardkalambata495.workers.dev`.
+Richard must still set the repository Actions variable `TWENDE_IOS_API_ORIGIN`
+before the next signed build. See
+[the Cloudflare deployment evidence](../../docs/cloudflare-native-api-deployment.md)
+for the exact deployed commit, version and verification limits.
 No Apple account credentials are stored in the project. No App Store Connect
 upload is part of the build scripts or compilation workflow.
 
@@ -34,8 +39,10 @@ inventory and evidence requirements are in
 The baseline is `Richardkalambata/Twiyende-fleet-` commit
 `80bb407810ec88e068f4142cebc58763a2af77de`, recovered from
 `twende-android-auth` (also the head of `twende-cloudflare` when inspected).
-Its GitHub Vercel status reports a completed deployment. **The currently live
-production alias and its exact deployed revision have not been verified.**
+Richard confirmed the official production host is Cloudflare. Its native API
+deployment from commit `619914ec560bf0ff80d62e9015b026797d71e3e0` was verified
+by checkout SHA, the active Cloudflare version tag and live API probes on
+November 29, 2026; the deployment evidence is linked above.
 The default `main` branch and attached text snapshot are older. The native work
 started on `codex/twende-native-ios-1.0.0`. The signing work continues on
 `ios/2026-11-28-native-app`, based on native commit
@@ -75,6 +82,23 @@ The archive embeds the exact checked-out commit in `TwendeSourceCommit` inside
 the signed app's `Info.plist`; verification reads it back from the exported IPA
 and compares it with the workflow's source SHA. This is an auditable build
 identifier, not an independent proof of every source-to-binary transformation.
+
+### App icons
+
+Commit `f610c2aed7b68b8f42eb86f70db35f6f9df9fbbd` adds the recreated,
+padded Twende mark to both native targets. The finished files are opaque RGB
+PNG images, verified at exactly 1024×1024, using brand blue `#3B6EF6` and
+white `#FFFFFF`, with no words. Every edge has at least 225 pixels of clearance.
+
+- Rider: `Twende/Rider/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`,
+  blue mark on white; SHA-256 `388e4cbdc0363f30aa5b8a30e4f307a6e5abe39ebc83eeed898d80973d4cfa9e`.
+- Fleet: `Twende/Fleet/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`,
+  white mark on blue; SHA-256 `facc03f62475b4d830303b21bcafbaaddc7cee376949195a53839da1ce6aa58f`.
+
+The project generator attaches only the corresponding catalog to each target
+and selects `AppIcon` in Debug and Release. Project generation is deterministic.
+Xcode asset compilation and the resulting signed apps remain to be verified by
+the next macOS run. These icon previews are not native app screenshots.
 
 ### First iOS version numbers
 

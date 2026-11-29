@@ -23,29 +23,41 @@ The current source adds the three native route handlers and their helper to
 the recovered release source. OpenNext must rebuild the complete Worker to
 include them; uploading the TypeScript files individually is insufficient.
 
-## Latest observed live status before deployment
+## Verified live deployment — November 29, 2026
 
-At `2026-11-29T15:23:17Z` (November 29, 10:23 a.m. America/New_York), public
-unauthenticated HTTPS probes returned:
+[GitHub Actions run 46312263374](https://github.com/Richardkalambata/Twiyende-fleet-/actions/runs/46312263374)
+completed successfully from source commit
+`619914ec560bf0ff80d62e9015b026797d71e3e0`. The workflow read back:
+
+- Active Cloudflare version: `0a711fa8-84fe-4876-b250-c5a89eebf348`
+- Deployment: `9e404d1d-818c-4361-8175-6402003d0f2e`
+- Version tag: `native-619914ec560bf0ff80d62e9015b026797d71e3e0`
+- `TWENDE_NATIVE_API_ENABLED=1`
+- Existing supported runtime settings and bindings preserved.
+
+The CI live probes passed at `2026-11-29T21:29:11Z`. Independent public HTTPS
+probes at `2026-11-29T21:29:54Z` through `2026-11-29T21:30:08Z`
+(November 29, 4:29–4:30 p.m. America/New_York) confirmed:
 
 | Path | Observed response |
 | --- | --- |
-| `/api/mobile/v1/session?role=passenger` | 404 |
-| `/api/mobile/v1/overview?role=passenger` | 404 |
-| `/api/mobile/v1/notifications?role=passenger` | 404 |
+| `/api/mobile/v1/session` | 401 JSON for each of `passenger`, `operator`, `conductor` |
+| `/api/mobile/v1/overview` | 401 JSON for each of `passenger`, `operator`, `conductor` |
+| `/api/mobile/v1/notifications` | 401 JSON for each of `passenger`, `operator`, `conductor` |
 | `/api/health` | 200, JSON `ready: true` |
 
-These are pre-deployment observations. The origin is the user-confirmed target;
-it is not yet a verified native API origin. Do not label these results as a
-successful deployment or use them to claim native sign-in works.
+Roles are supplied as query parameters, for example `?role=passenger`.
+Every native response was exactly `{"ok":false,"message":"Sign in to continue."}`,
+with JSON content type, private/no-store caching, `Vary` including `Cookie`,
+and `X-Content-Type-Options: nosniff`. No credentials, cookies, login/SMS
+requests or mutations were sent during verification. The earlier 404 results
+are superseded. This verifies the native API boundary and database health;
+authenticated sign-in and complete business flows still need integration checks.
 
-The complete OpenNext Cloudflare bundle built successfully from the native
-source revision above, including all three native routes and `/api/health`.
-The seven native request-validation tests and 49 existing iOS helper tests
-passed locally. A separate local Worker execution attempt could not start
-because this workspace's network-interface discovery failed
-(`uv_interface_addresses`); no successful local runtime response is claimed.
-The live post-deployment checks remain required.
+The approved origin is now verified for `TWENDE_IOS_API_ORIGIN`. Richard's next
+step is to add that repository **Actions variable** with the exact origin below.
+No signed IPA, native screenshot capture or Apple upload is claimed by this
+deployment. The Cloudflare job has no Apple credentials or upload steps.
 
 ## Exact GitHub Actions secret names
 
@@ -123,8 +135,8 @@ The required response headers include `Cache-Control: private, no-store`,
 probe must return 200 JSON with `ready: true`.
 
 Without the `role` parameter, the native handlers return 400 for the missing
-role. That is different from the current 404, but the automated readiness
-check deliberately sends a valid role and expects 401. No test sends a PIN,
+role. The automated readiness check deliberately sends a valid role and
+expects 401. No test sends a PIN,
 SMS request, authenticated cookie or mutation to the public server.
 
 Passing these checks proves the enabled native API boundary and existing
