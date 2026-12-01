@@ -73,9 +73,10 @@ later supplies the appropriate signing profiles and device registration.
 Required before the full set can be captured:
 
 1. A completed runnable native build with the current approved branding. The
-   present development source uses a system bus symbol and has no final app
-   icon catalog. Native transaction, fleet-management and other workflows
-   described in the README remain incomplete.
+   approved Rider and Fleet icons are now in separate AppIcon catalogs; their
+   actual compilation and appearance still need checking in the macOS builds.
+   Native transaction, fleet-management and other workflows described in the
+   README remain incomplete.
 2. A working approved HTTPS backend origin with the matching native API enabled.
    A valid-looking URL alone is not enough for authenticated screens.
 3. Approved Rider, Operator and Conductor test accounts and controlled,

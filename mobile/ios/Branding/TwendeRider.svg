@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Twende Rider approved app icon</title>
+  <desc>Native 1024-pixel vector master. Original Twende t outline; solid colours; no raster image, filter, gradient or external font.</desc>
+  <rect width="1024" height="1024" fill="#081A3F"/>
+  <path id="twende-t" fill="#4D82FF" transform="matrix(5.84 0 0 5.84 240 216)" d="M22 26c0-12 1-17 8-20l17-5q3-1 2 3l-2 20 38-5c13-2 8 12-4 16-9 3-23 5-35 6v34c0 8 6 11 13 9l5-1c5 0 4 8-1 12-5 5-13 7-21 6-13-1-20-11-20-23V44L5 46q-5 1-4-4l3-8q1-4 5-5z"/>
+</svg>

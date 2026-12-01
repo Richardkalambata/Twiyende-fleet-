@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Twende Fleet approved app icon</title>
+  <desc>Native 1024-pixel vector master. Original Twende t outline; solid colours; no raster image, filter, gradient or external font.</desc>
+  <rect width="1024" height="1024" fill="#4D82FF"/>
+  <path id="twende-t" fill="#081A3F" transform="matrix(5.84 0 0 5.84 240 216)" d="M22 26c0-12 1-17 8-20l17-5q3-1 2 3l-2 20 38-5c13-2 8 12-4 16-9 3-23 5-35 6v34c0 8 6 11 13 9l5-1c5 0 4 8-1 12-5 5-13 7-21 6-13-1-20-11-20-23V44L5 46q-5 1-4-4l3-8q1-4 5-5z"/>
+  <g id="fleet-lettering" fill="#FFFFFF" aria-label="FLEET">
+    <path d="M253 849H343V873H283V892H336V916H283V953H253Z"/>
+    <path d="M365 849H394V928H446V953H365Z"/>
+    <path d="M468 849H553V873H497V889H547V912H497V929H554V953H468Z"/>
+    <path d="M580 849H664V873H609V889H659V912H609V929H666V953H580Z"/>
+    <path d="M681 849H775V873H743V953H713V873H681Z"/>
+  </g>
+</svg>

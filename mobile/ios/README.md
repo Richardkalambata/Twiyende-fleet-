@@ -85,20 +85,34 @@ identifier, not an independent proof of every source-to-binary transformation.
 
 ### App icons
 
-Commit `f610c2aed7b68b8f42eb86f70db35f6f9df9fbbd` adds the recreated,
-padded Twende mark to both native targets. The finished files are opaque RGB
-PNG images, verified at exactly 1024×1024, using brand blue `#3B6EF6` and
-white `#FFFFFF`, with no words. Every edge has at least 225 pixels of clearance.
+Richard approved the original Rider mark and Fleet version on December 1,
+2026, then required crisp native 1024×1024 exports with solid colours. These
+replace the earlier raster-resized drafts and the rejected blue/white redraws.
 
-- Rider: `Twende/Rider/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`,
-  blue mark on white; SHA-256 `388e4cbdc0363f30aa5b8a30e4f307a6e5abe39ebc83eeed898d80973d4cfa9e`.
-- Fleet: `Twende/Fleet/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`,
-  white mark on blue; SHA-256 `facc03f62475b4d830303b21bcafbaaddc7cee376949195a53839da1ce6aa58f`.
+- Rider: original blue t on navy, with its complete rounded base.
+- Fleet: the same original t in navy on blue, with FLEET in white underneath.
+- Colours: blue #4D82FF, navy #081A3F and white #FFFFFF.
 
-The project generator attaches only the corresponding catalog to each target
-and selects `AppIcon` in Debug and Release. Project generation is deterministic.
-Xcode asset compilation and the resulting signed apps remain to be verified by
-the next macOS run. These icon previews are not native app screenshots.
+Both icons are rendered directly from vector masters on a 1024×1024 canvas.
+No bitmap enlargement/downscaling, stretch, blur, gradients, texture or JPEG
+encoding is used. The original t path is unchanged. Fleet lettering uses
+clean vector outlines matching the approved layout; no external font is needed.
+
+| App | File relative to this directory | SHA-256 |
+| --- | --- | --- |
+| Rider | `Twende/Rider/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png` | `060b1fa1f617d7d91c85aede1e45897259392d8b1123d4d98507d6c816409213` |
+| Fleet | `Twende/Fleet/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png` | `752ee37e638a1d0740a4df07ec09cbe6f6313cf85b74e6f5a23f695252dae6aa` |
+
+The PNGs are opaque 8-bit RGB, exactly 1024×1024, with lossless PNG encoding.
+Full-size visual and pixel checks found no cropping, blur, colour noise or
+ringing. Intermediate colours occur only along the normal antialiased t edge.
+
+Vector masters and reproduction instructions are in [Branding](Branding/README.md).
+Copy verified PNG bytes into the asset catalogs unchanged. Each target compiles
+only its own catalog; the project generator preserves that wiring. Actual Xcode
+asset compilation and the icon inside each signed app remain to be verified by
+the next macOS build. Logo approval is not native screenshot approval and does
+not authorize an App Store Connect or TestFlight upload.
 
 ### First iOS version numbers
 
@@ -139,8 +153,9 @@ numbers and disables Xcode's automatic version/build renumbering.
 3. Add authenticated APNs token registration, token removal/rebinding on logout
    and account changes, a server-side sender/outbox and the approved event
    routing. Keep APNs keys on the server. Test real delivery to both apps.
-4. Add the final approved app icons to per-target asset catalogs. No replacement
-   logo or final App Store icon was invented in this implementation.
+4. Compile and inspect the approved Rider and Fleet app icons from their
+   per-target asset catalogs in the actual macOS builds. The approved 1024×1024
+   PNGs are present; archive/export verification remains required.
 5. Compile with Xcode and exercise login, secure persistence, role isolation,
    camera denial, QR validation, network loss, location and shift boundaries on
    physical iPhones. An unsigned compile is not a device test.
