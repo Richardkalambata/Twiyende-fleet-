@@ -317,9 +317,17 @@ def main() -> int:
                         template['deviceTypeIdentifier'], runtime['identifier']]).stdout.strip()
         require(re.fullmatch(r'[0-9A-Fa-f-]{36}', udid) is not None,
                 'The capture Simulator could not be created.')
+        simulator_gui_open_confirmed = False
         try:
             command(['xcrun', 'simctl', 'boot', udid])
-            command(['open', '-a', str(simulator_application), '--args', '-CurrentDeviceUDID', udid], timeout=30)
+            try:
+                command(['open', '-a', str(simulator_application), '--args', '-CurrentDeviceUDID', udid], timeout=30)
+                simulator_gui_open_confirmed = True
+            except CaptureError as error:
+                # LaunchServices acknowledgment is auxiliary. Real boot,
+                # installation, launch and framebuffer checks remain mandatory.
+                print(f'[capture] Simulator GUI launch was not confirmed: {str(error)[:2400]}\n'
+                      'Continuing to the mandatory Simulator readiness checks.', file=sys.stderr, flush=True)
             command(['xcrun', 'simctl', 'bootstatus', udid, '-b'], timeout=360)
             # Boot once before compiling, giving newly started services time
             # to settle. Separate bundle IDs keep each app's fresh state isolated.
@@ -388,6 +396,7 @@ def main() -> int:
             'runtime_identifier': runtime['identifier'], 'runtime_version': runtime['version'],
             'runtime_build_version': runtime.get('buildversion'),
             'simulator_application': str(simulator_application),
+            'simulator_gui_open_confirmed': simulator_gui_open_confirmed,
             'xcode_version': xcode_version, 'simulator_sdk_version': sdk, 'screenshots': images,
             'limitations': [
                 'These two images are a partial review set; authenticated screens have not been captured.',
