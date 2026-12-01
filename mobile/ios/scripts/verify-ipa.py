@@ -29,6 +29,7 @@ import zipfile
 UTC = dt.timezone.utc
 MAX_EXTRACTED_BYTES = 8 * 1024**3
 MAX_ENTRIES = 200_000
+MAX_CODESIGN_DIAGNOSTIC_CHARS = 1600
 
 
 class VerificationError(Exception):
@@ -40,13 +41,73 @@ def require(condition: bool, message: str) -> None:
         raise VerificationError(message)
 
 
-def run(*args: str) -> bytes:
+def codesign_diagnostic(stderr: bytes, args: tuple[str, ...]) -> str:
+    """Keep a bounded tool error, never a profile, entitlement dump or key blob.
+
+    Only codesign inspection errors use this function. In particular, callers
+    must not use it for security import/keychain operations or their arguments.
+    """
+    text = stderr[:8192].decode('utf-8', errors='replace')
+    text = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', text)
+    text = ''.join(character for character in text
+                   if character in '\n\t' or not unicodedata.category(character).startswith('C'))
+    # Even if a tool unexpectedly writes structured material to stderr, keep
+    # only any preceding diagnostic. Never include raw stdout in an error.
+    structured = re.search(r'<\?xml|<!DOCTYPE|<plist\b|<dict\b|<data\b|bplist00|-----BEGIN',
+                           text, re.IGNORECASE)
+    if structured:
+        text = text[:structured.start()] + '[Structured signing data omitted.]'
+    for argument in args[1:]:
+        path = argument.split('=', 1)[1] if argument.startswith('--extract-certificates=') else argument
+        if path.startswith('/'):
+            text = text.replace(path, '<artifact-path>')
+    # Drop long encoded tokens rather than printing partial certificate data.
+    text = re.sub(r'(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{80,}={0,2}(?![A-Za-z0-9+/])',
+                  '[Encoded data omitted.]', text)
+    lines = [line.strip() for line in text.splitlines() if line.strip()][:8]
+    text = '\n'.join(lines)
+    if len(text) > MAX_CODESIGN_DIAGNOSTIC_CHARS:
+        text = text[:MAX_CODESIGN_DIAGNOSTIC_CHARS - 14] + ' [truncated]'
+    return text
+
+
+def run(*args: str, stage: str | None = None, include_stderr: bool = False) -> bytes:
     result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     if result.returncode:
-        # All commands use public bundle/profile/certificate inputs, but omit
-        # their raw output anyway so errors cannot dump a complete profile.
-        raise VerificationError(f'{Path(args[0]).name} failed with exit status {result.returncode}.')
-    return result.stdout
+        label = f'{stage}: ' if stage else ''
+        message = f'{label}{Path(args[0]).name} failed with exit status {result.returncode}.'
+        # This verifier invokes codesign only for inspection. Keep useful
+        # diagnostics for those operations; other tools may decode full profiles.
+        if (Path(args[0]).name == 'codesign'
+                and ('--verify' in args or '--display' in args)
+                and '--sign' not in args and '-s' not in args):
+            diagnostic = codesign_diagnostic(result.stderr, args)
+            if diagnostic:
+                message += ' ' + diagnostic
+        raise VerificationError(message)
+    return result.stdout + result.stderr if include_stderr else result.stdout
+
+
+def read_signed_entitlements(app: Path, report: dict) -> dict:
+    report['verification_stage'] = 'read-signed-entitlements'
+    # Current codesign defaults to a human-readable DER representation. Request
+    # XML explicitly for plistlib, and use the documented stdout path "-".
+    data = run('codesign', '--display', '--entitlements', '-', '--xml', str(app),
+               stage=report['verification_stage'])
+    entitlements = plistlib.loads(data)
+    require(isinstance(entitlements, dict), 'Cannot read the signed application entitlements.')
+    return entitlements
+
+
+def extract_signing_certificate(app: Path, prefix: Path, report: dict) -> Path:
+    report['verification_stage'] = 'extract-signing-certificate'
+    # The prefix is an OPTIONAL long-option argument. A separate argument is
+    # interpreted as another code path, so it must be joined with "=".
+    run('codesign', '--display', f'--extract-certificates={prefix}', str(app),
+        stage=report['verification_stage'])
+    leaf = Path(str(prefix) + '0')
+    require(leaf.is_file(), 'No signing certificate was extracted (unsigned or ad-hoc signature).')
+    return leaf
 
 
 def digest_file(path: Path) -> str:
@@ -193,6 +254,7 @@ def extract_ipa(ipa: Path, destination: Path) -> Path:
 
 
 def inspect(args: argparse.Namespace, report: dict) -> None:
+    report['verification_stage'] = 'preflight'
     require(sys.platform == 'darwin', 'IPA signing verification requires macOS with codesign, security and openssl.')
     for command in ('codesign', 'security', 'openssl'):
         require(shutil.which(command) is not None, f'Required macOS tool is missing: {command}.')
@@ -205,7 +267,9 @@ def inspect(args: argparse.Namespace, report: dict) -> None:
 
     with tempfile.TemporaryDirectory(prefix='twende-ipa-verify-') as temporary:
         root = Path(temporary)
+        report['verification_stage'] = 'extract-ipa'
         app = extract_ipa(ipa, root / 'unpacked')
+        report['verification_stage'] = 'read-application-metadata'
         info_path = app / 'Info.plist'
         require(info_path.is_file(), 'The application Info.plist is missing.')
         with info_path.open('rb') as stream:
@@ -241,22 +305,24 @@ def inspect(args: argparse.Namespace, report: dict) -> None:
             require(api_origin == canonical_api_origin(args.expected_api_origin),
                     'The API origin in the signed application does not match --expected-api-origin.')
 
-        run('codesign', '--verify', '--deep', '--strict', str(app))
+        report['verification_stage'] = 'verify-code-signature'
+        run('codesign', '--verify', '--deep', '--strict', str(app),
+            stage=report['verification_stage'])
         report['code_signature_verified'] = True
-        display = subprocess.run(('codesign', '--display', '--verbose=4', str(app)),
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-        require(display.returncode == 0, 'Cannot read the application code-signing metadata.')
-        metadata = (display.stdout + display.stderr).decode('utf-8', errors='replace')
+        report['verification_stage'] = 'read-code-signature-metadata'
+        metadata = run('codesign', '--display', '--verbose=4', str(app),
+                       stage=report['verification_stage'], include_stderr=True).decode('utf-8', errors='replace')
         team_match = re.search(r'^TeamIdentifier=(\S+)\s*$', metadata, re.MULTILINE)
         signing_team = team_match.group(1) if team_match else None
         require(signing_team == args.expected_team, 'Code-signature TeamIdentifier does not match the expected team.')
-        entitlements_data = run('codesign', '--display', '--entitlements', ':-', str(app))
-        entitlements = plistlib.loads(entitlements_data)
-        require(isinstance(entitlements, dict), 'Cannot read the signed application entitlements.')
+        entitlements = read_signed_entitlements(app, report)
 
+        report['verification_stage'] = 'decode-provisioning-profile'
         profile_path = app / 'embedded.mobileprovision'
         require(profile_path.is_file(), 'No embedded provisioning profile was found.')
-        profile = plistlib.loads(run('security', 'cms', '-D', '-i', str(profile_path)))
+        profile = plistlib.loads(run('security', 'cms', '-D', '-i', str(profile_path),
+                                     stage=report['verification_stage']))
+        report['verification_stage'] = 'validate-provisioning-profile'
         require(isinstance(profile, dict), 'The embedded provisioning profile is invalid.')
         require(isinstance(profile.get('UUID'), str), 'The provisioning profile UUID is missing.')
         profile_uuid = str(uuid.UUID(profile['UUID']))
@@ -305,17 +371,18 @@ def inspect(args: argparse.Namespace, report: dict) -> None:
                 'Both signed entitlements and the profile must grant production APNs.')
 
         certificate_prefix = root / 'signer-'
-        run('codesign', '--display', '--extract-certificates', str(certificate_prefix), str(app))
-        leaf = Path(str(certificate_prefix) + '0')
-        require(leaf.is_file(), 'No signing certificate was extracted (unsigned or ad-hoc signature).')
+        leaf = extract_signing_certificate(app, certificate_prefix, report)
+        report['verification_stage'] = 'match-signing-certificate-to-profile'
         leaf_der = leaf.read_bytes()
         certificates = profile.get('DeveloperCertificates', [])
         require(isinstance(certificates, list)
                 and any(isinstance(cert, bytes) and cert == leaf_der for cert in certificates),
                 'The actual signing leaf certificate is not included in the provisioning profile.')
 
+        report['verification_stage'] = 'validate-signing-certificate'
         details = run('openssl', 'x509', '-inform', 'DER', '-in', str(leaf), '-noout',
-                      '-subject', '-issuer', '-serial', '-dates', '-fingerprint', '-sha256').decode('utf-8')
+                      '-subject', '-issuer', '-serial', '-dates', '-fingerprint', '-sha256',
+                      stage=report['verification_stage']).decode('utf-8')
         fields = dict(line.split('=', 1) for line in details.splitlines() if '=' in line)
         fingerprint = next((value for key, value in fields.items() if 'fingerprint' in key.lower()), None)
         require(isinstance(fingerprint, str), 'OpenSSL did not return a SHA-256 signing fingerprint.')
@@ -329,8 +396,10 @@ def inspect(args: argparse.Namespace, report: dict) -> None:
         valid_until = parse_certificate_date(fields['notAfter'])
         require(valid_from <= now < valid_until, 'The signing certificate is not currently within its validity period.')
         subject = fields.get('subject', '').strip()
+        report['verification_stage'] = 'validate-certificate-identity'
         subject_lines = run('openssl', 'x509', '-inform', 'DER', '-in', str(leaf), '-noout',
-                            '-subject', '-nameopt', 'sep_multiline,sname,utf8,esc_ctrl').decode('utf-8')
+                            '-subject', '-nameopt', 'sep_multiline,sname,utf8,esc_ctrl',
+                            stage=report['verification_stage']).decode('utf-8')
         common_name = subject_attribute(subject_lines, 'CN')
         certificate_team = subject_attribute(subject_lines, 'OU')
         require(common_name.startswith(('Apple Distribution: ', 'iPhone Distribution: ')),
@@ -409,6 +478,7 @@ def main() -> int:
         if provenance:
             report['build_provenance'] = provenance
         inspect(args, report)
+        report['verification_stage'] = 'complete'
         report['verification_passed'] = True
     except (VerificationError, OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile,
             plistlib.InvalidFileException) as error:

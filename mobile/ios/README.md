@@ -315,9 +315,34 @@ not exist until the run successfully exports, verifies, and saves it.
 6. Only the two verified IPAs and their public JSON reports are saved as build
    artifacts. Cleanup restores the keychain search list and removes the
    temporary identity, profiles and decoded signing material even on failure.
+7. A separate Simulator job, without distribution signing secrets, then builds
+   the same exact revision and `1.0.0` build `1` for actual native Welcome
+   captures. These signed-out images are a partial review set. The full
+   authenticated sets and Richard's approval remain pending; see
+   [capture requirements](APP_STORE_SCREENSHOTS.md).
 
 The runner does not check Apple's live certificate revocation/account state.
 Successful signing does not guarantee App Store processing, review or acceptance.
+
+### December 1 verifier correction
+
+Run `46619132201` successfully exported Rider and passed
+`codesign --verify --deep --strict`. A later `codesign` inspection failed before
+the loop reached Fleet. The old helper discarded stderr and recorded no stage,
+so its generic exit-status message does not establish the exact failed command
+or diagnose a bad Apple certificate.
+
+The verifier's certificate-extraction command incorrectly supplied the optional
+prefix as a separate argument. It now uses `--extract-certificates=<prefix>`.
+Entitlement extraction now explicitly requests `--entitlements - --xml`, the
+format required by its plist parser. Reports identify the verification stage
+and include bounded, sanitized codesign diagnostics on failure. All original
+signature, profile, identity and fingerprint checks remain required. Portable
+regression tests check these command/diagnostic defects; the real macOS run must
+still verify each newly exported IPA.
+
+Apple references: [certificate extraction](https://developer.apple.com/documentation/devicemanagement/allowing-and-denying-apps-and-binaries)
+and [entitlement inspection](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles).
 
 ## Apple account information to collect
 

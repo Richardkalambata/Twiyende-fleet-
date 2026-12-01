@@ -21,6 +21,9 @@ concurrency:
 jobs:
   signed-ipa:
     name: Sign and verify Rider and Fleet
+    outputs:
+      rider_artifact_url: ${{ steps.rider-artifact.outputs.artifact-url }}
+      fleet_artifact_url: ${{ steps.fleet-artifact.outputs.artifact-url }}
     if: >-
       github.repository == 'Richardkalambata/Twiyende-fleet-' &&
       github.ref == 'refs/heads/ios/2026-11-28-native-app' &&
@@ -115,3 +118,44 @@ jobs:
       - name: Remove temporary signing material
         if: always()
         run: python3 mobile/ios/scripts/cleanup-ci-signing.py
+
+  simulator-captures:
+    name: Capture actual Rider and Fleet Welcome screens (partial set)
+    needs: signed-ipa
+    if: >-
+      github.repository == 'Richardkalambata/Twiyende-fleet-' &&
+      github.ref == 'refs/heads/ios/2026-11-28-native-app' &&
+      needs.signed-ipa.result == 'success'
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    # Deliberately no distribution secrets, user credentials or Apple upload.
+    env:
+      TWENDE_API_ORIGIN: ${{ vars.TWENDE_IOS_API_ORIGIN }}
+      TWENDE_SIGNED_JOB_RESULT: ${{ needs.signed-ipa.result }}
+      TWENDE_RIDER_ARTIFACT_URL: ${{ needs.signed-ipa.outputs.rider_artifact_url }}
+      TWENDE_FLEET_ARTIFACT_URL: ${{ needs.signed-ipa.outputs.fleet_artifact_url }}
+      TWENDE_BUILD_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+    steps:
+      - name: Check out the exact signed-build revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build Simulator companions and capture their real empty Welcome screens
+        run: bash mobile/ios/scripts/capture-simulator.sh
+
+      - name: Save both actual Welcome images and their provenance manifest
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Twende-1.0.0-build1-native-welcome-partial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            mobile/ios/build/simulator-captures/rider-05-welcome.png
+            mobile/ios/build/simulator-captures/fleet-07-welcome.png
+            mobile/ios/build/simulator-captures/capture-manifest.json
+          if-no-files-found: error
+          retention-days: 30

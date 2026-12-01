@@ -20,6 +20,19 @@ filenames below exists yet, and no image is approved for an App Store listing.**
 This is a pending capture inventory, not a substitute for the actual images
 Richard requested.
 
+The signed workflow now schedules a separate Simulator capture job only after
+both distribution IPAs pass verification. It builds the same exact source SHA,
+version and build as the IPAs, then captures the real Rider and Fleet Welcome
+screens on a fresh iPhone Simulator. This job has no distribution signing
+secrets, test account credentials or Apple upload step. Its two images form a
+**partial signed-out review set**, not the full listing sets below. The manifest
+records actual installed-app metadata, binary and image checksums, device and
+runtime, source icon checksums and the still-pending screenshot approval.
+
+The current Welcome UI uses a system bus symbol. The approved app icons are in
+the installed icon catalogs; their presence does not replace that on-screen
+symbol. Capture the actual view without substituting a composed design.
+
 Each capture must come from a running native app built from the final reviewed
 source commit at the requested version `1.0.0`, build `1`. Source freshness is
 recorded in `source-baseline.json` and checked before signing. Version numbers
@@ -51,7 +64,7 @@ Bundle ID: `com.modernmindsettechnologies.twendefleet`.
 | `fleet-01-operator-buses.png` | Operator **Home → Your buses**, assigned buses and routes | No — not captured |
 | `fleet-02-operator-map.png` | Operator **Map → Bus map**, authorized fleet locations | No — not captured |
 | `fleet-03-conductor-home.png` | Conductor **Home**, Today totals and Assigned bus | No — not captured |
-| `fleet-04-conductor-shift.png` | Conductor **Home → Shift and location**, server-confirmed active test shift and truthful device-sharing state | No — not captured |
+| `fleet-04-conductor-shift.png` | Conductor **Home → Shift and location**, actual server-confirmed current shift state and truthful device-sharing state | No — not captured |
 | `fleet-05-bus-card.png` | Conductor **Bus card → Selected bus**, bus selection only | No — not captured |
 | `fleet-06-updates.png` | Conductor **Updates**, actual role-appropriate account notices | No — not captured |
 
@@ -59,6 +72,10 @@ These candidates correspond to the current SwiftUI source. They are not final
 listing assets until captured and reviewed. The conductor role has no Map tab.
 Bus selection neither pays nor verifies a fare. In-app Updates do not establish
 working APNs delivery.
+
+The initial automation also captures `fleet-07-welcome.png`, showing the actual
+signed-out Fleet Welcome view and Operator/Conductor selector. It does not
+establish any authenticated Operator or Conductor workflow.
 
 ## Capture environment and prerequisites
 
@@ -89,6 +106,14 @@ Required before the full set can be captured:
 5. Capture at Apple's current accepted screenshot dimensions for the supported
    iPhone classes, then deliver the actual PNG files for visual review. The
    current targets are iPhone-only.
+
+Use existing, authorized, non-sensitive account data for authenticated captures.
+Read the current account, map, bus and notice states; manual bus selection only
+changes local state. Do not create journeys, change assignments, mark notices as
+read, start/end shifts or transmit Simulator GPS merely to produce screenshots.
+Show legitimate empty or inactive states truthfully. Operator SMS verification
+must be completed through the real authentication flow; never bypass it or
+inject a fabricated authenticated session.
 
 ## Evidence to deliver with every image
 
