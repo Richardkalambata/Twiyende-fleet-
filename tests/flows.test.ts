@@ -496,6 +496,88 @@ test('fleet notifications are scoped and termination expires account access', as
   assert.equal((await service.authenticateDemo(IDS.mwila)).ok, false);
 });
 
+test('native assignments keep fleet ownership and end displaced shifts in the real transaction', async (t) => {
+  await useIsolatedDatabase();
+  const previousEnabled = process.env.TWENDE_NATIVE_API_ENABLED;
+  process.env.TWENDE_NATIVE_API_ENABLED = '1';
+  t.after(() => {
+    if (previousEnabled === undefined) delete process.env.TWENDE_NATIVE_API_ENABLED;
+    else process.env.TWENDE_NATIVE_API_ENABLED = previousEnabled;
+  });
+  const service = await import('../lib/service.ts');
+  const { getDb, resetDatabase } = await import('../lib/db.ts');
+  const { startShift, openShift } = await import('../lib/tracking.ts');
+  const { IDS } = await import('../lib/constants.ts');
+  const { lusakaDateKey } = await import('../lib/time.ts');
+  const { createMobileBusinessHandlers } = await import('../lib/mobile/business.ts');
+  await resetDatabase();
+  const db = await getDb();
+
+  // Test-only foreign fleet fixtures, created after the local-database guard.
+  // No actual account, SMS, provider or external request is involved.
+  const foreignOwner = 'usr_native_other_operator';
+  await db.run(`INSERT INTO users (id, name, short_name, phone, pin_hash, role, initials, demo, created_at)
+    SELECT ?, 'Other test operator', 'Other', '0978000099', pin_hash, 'operator', 'OT', FALSE, ?
+    FROM users WHERE id = ?`, foreignOwner, Date.now(), IDS.owner);
+  const foreignConductor = await service.registerConductor(foreignOwner, 'Other test conductor', '0968000099', '246810', null);
+  assert.ok(foreignConductor.ok);
+  const foreignBus = await service.registerBus(foreignOwner, '9998', 'TEST 9998', 'Other test route', foreignConductor.id);
+  assert.ok(foreignBus.ok);
+  assert.equal((await startShift(foreignConductor.id)).ok, true);
+  assert.equal((await startShift(IDS.mwila)).ok, true);
+  assert.equal((await startShift(IDS.chanda)).ok, true);
+
+  const actor = await service.getPublicUser(IDS.owner);
+  assert.ok(actor && actor.role === 'operator');
+  // Only the request-session lookup is replaced here. All list/assignment
+  // calls use the real database-backed services and transaction boundaries.
+  const handlers = createMobileBusinessHandlers({
+    ...service,
+    async getCurrentUser(role) { return role === actor.role ? actor : null; },
+  });
+  const origin = 'https://twende.example.test';
+  const endpoint = `${origin}/api/mobile/v1/assignments`;
+  const patch = (busId: string, conductorId: string | null) => handlers.assignmentsPATCH(new Request(endpoint, {
+    method: 'PATCH', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ busId, conductorId }),
+  }));
+  const snapshot = async () => ({
+    buses: await db.all('SELECT id, owner_id, conductor_id FROM buses ORDER BY id'),
+    assignments: await db.all('SELECT * FROM assignments ORDER BY id'),
+    shifts: await db.all('SELECT * FROM shifts ORDER BY id'),
+  });
+
+  const listed = await handlers.assignmentsGET(new Request(endpoint));
+  assert.equal(listed.status, 200);
+  const options = await listed.json();
+  assert.ok(options.buses.some((bus: { id: string }) => bus.id === IDS.bus12));
+  assert.equal(options.buses.some((bus: { id: string }) => bus.id === foreignBus.id), false);
+  assert.equal(options.conductors.some((conductor: { id: string }) => conductor.id === foreignConductor.id), false);
+  assert.equal(options.conductors.some((conductor: Record<string, unknown>) => 'phone' in conductor), false);
+
+  const before = await snapshot();
+  assert.equal((await patch(foreignBus.id, IDS.mwila)).status, 422);
+  assert.equal((await patch(IDS.bus12, foreignConductor.id)).status, 422);
+  assert.equal((await patch(IDS.bus12, IDS.richard)).status, 422);
+  assert.deepEqual(await snapshot(), before);
+
+  const foreignShift = await openShift(foreignConductor.id);
+  assert.equal((await patch(IDS.bus15, IDS.mwila)).status, 200);
+  assert.deepEqual(await db.get('SELECT conductor_id FROM buses WHERE id = ?', IDS.bus12), { conductor_id: null });
+  assert.deepEqual(await db.get('SELECT conductor_id FROM buses WHERE id = ?', IDS.bus15), { conductor_id: IDS.mwila });
+  assert.equal(await openShift(IDS.mwila), null);
+  assert.equal(await openShift(IDS.chanda), null);
+  assert.deepEqual(await openShift(foreignConductor.id), foreignShift);
+  assert.deepEqual(await db.all('SELECT bus_id FROM assignments WHERE conductor_id = ? AND shift_date = ?', IDS.mwila, lusakaDateKey()), [{ bus_id: IDS.bus15 }]);
+
+  assert.equal((await startShift(IDS.mwila)).ok, true);
+  assert.equal((await openShift(IDS.mwila))?.bus_id, IDS.bus15);
+  assert.equal((await patch(IDS.bus15, null)).status, 200);
+  assert.deepEqual(await db.get('SELECT conductor_id FROM buses WHERE id = ?', IDS.bus15), { conductor_id: null });
+  assert.equal(await openShift(IDS.mwila), null);
+  assert.equal(await db.get('SELECT 1 FROM assignments WHERE bus_id = ? AND shift_date = ?', IDS.bus15, lusakaDateKey()), null);
+  assert.deepEqual(await openShift(foreignConductor.id), foreignShift);
+});
+
 test('collection retries, duplicate callbacks and provider references post one balanced credit', async () => {
   await useIsolatedDatabase();
   const { IDS } = await import('../lib/constants.ts');

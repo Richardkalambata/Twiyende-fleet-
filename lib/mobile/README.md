@@ -1,14 +1,16 @@
-# Native mobile API v1 — development foundation
+# Native mobile API v1
 
-These handlers are new, unpublished source. Their presence in this branch does
-not mean the public Twende server already provides them. Integration requires a
-reviewed backend deployment and tests against a separate test database.
+The official API origin is
+`https://twende-fleet-refresh.richardkalambata495.workers.dev`.
+Source changes become available there only after the reviewed Cloudflare
+deployment and live route checks pass. A route file in the branch is not proof
+of deployment. Native clients must use this exact HTTPS origin, without a path.
 
 The API is **disabled by default**. Every handler returns a safe 503 before
 reading credentials or querying a database unless the server environment has
-`TWENDE_NATIVE_API_ENABLED=1`. Enable this only in a deliberately configured
-native test environment until integration is complete. A normal preview
-deployment does not expose the new API automatically.
+`TWENDE_NATIVE_API_ENABLED=1`. The Cloudflare native deployment workflow enables
+this explicitly. A normal preview deployment does not expose the API
+automatically.
 
 The handlers call existing services directly. They never call Next.js Server
 Actions by generated action IDs, bypass operator verification, or enable the
@@ -81,7 +83,8 @@ type Overview = {
   buses: { id: string; fleetNumber: string; route: string | null }[];
   rides: RideCard[]; // recent rider records; empty for the other roles
   notices: Notice[];
-  paymentMode: 'simulated' | 'unavailable';
+  paymentMode: 'unavailable';
+  payment: PaymentCapability;
 };
 ```
 
@@ -90,9 +93,118 @@ to the conductor's assignment. Operator bus data comes from the existing
 owner-scoped service, and is reduced to the fields above. No raw database rows
 are included. See `lib/types.ts` for `PublicUser`, `RideCard`, and `Notice`.
 
-`paymentMode` reports the existing backend policy; it is not an enable switch.
-There is no configured live payment adapter in this source. These new handlers
-do not add payment, payout, signup, or account-deletion operations.
+`paymentMode` remains for older clients. `payment` is the authoritative native
+capability, and is deliberately unavailable in every environment:
+
+```typescript
+type PaymentCapability = {
+  mode: 'unavailable';
+  available: false;
+  canVerifyTickets: false;
+  liveProviderReady: false;
+  reasonCode: 'LIVE_PAYMENTS_NOT_CONFIGURED';
+  message: string;
+};
+```
+
+There is no live collection adapter, authenticated provider callback that credits
+the spendable wallet, per-fare trusted funding proof, or real payout settlement
+in this source. The existing provider is simulated. Neither `TWENDE_ENV` nor an
+arbitrary `PAYMENT_PROVIDER` value establishes that live money works. The native
+routes never fall back to simulated debits or legacy paid-ticket verification.
+See `docs/native-payment-readiness.md` for the remaining production dependencies.
+Signup, payout and account-deletion operations are not added by these routes.
+
+## Rider fare details and journey records
+
+All `/fares` requests authenticate the `passenger` session. A caller cannot
+choose another rider or role.
+
+`GET /fares?fleetNumber=12` returns an active bus accepting Twende fare records,
+its configured fare options, the signed-in rider's recorded wallet balance, and
+the payment capability:
+
+```typescript
+{
+  ok: true,
+  bus: { fleetNumber, route, status, defaultFareNgwee, fareNgwee: number[] },
+  balanceNgwee: number,
+  payment: PaymentCapability
+}
+```
+
+Fleet numbers are one to four digits; leading zeros are preserved. Bus lookup
+and a displayed balance do not establish that live fare payment is available.
+
+`GET /fares?rideId=...` returns an existing, rider-owned journey record:
+`{ ok: true, receipt: { ...Receipt, fundingVerified: false }, payment }`.
+The receipt fields are `id`, `code`, `fleetNumber`, `route`, `amountNgwee`,
+`status`, `createdAt`, `verifiedAt`, and `balanceNgwee`. Timestamps are Unix
+milliseconds. A legacy `status: 'verified'` is a recorded database state; it is
+not evidence of trusted live funding. Native clients must not present such a
+record or code as a valid live-paid boarding ticket.
+
+`GET /fares?requestId=...` looks up the same rider-specific deterministic ride
+ID used by the existing idempotent fare service. It does not submit a payment.
+Both receipt lookups return 404 with `code: 'RECEIPT_NOT_FOUND'` for unavailable
+or foreign records. A 404 is not proof that an earlier request with an uncertain
+network outcome cannot still commit. Clients must retain the original request
+ID when recovering an uncertain intent. Exactly one query selector is allowed;
+duplicate selectors and caller-selected actor IDs are rejected.
+
+`POST /fares` accepts this future live-payment contract:
+
+```json
+{ "fleetNumber": "12", "fare": "5.00", "requestId": "dc12e967-7147-4df9-aed3-e95bc63fcae4" }
+```
+
+After transport, schema and session validation, it currently returns **503**
+with `{ ok: false, code: 'LIVE_PAYMENTS_NOT_CONFIGURED', message, payment }`.
+It never calls `payFare`, a simulated provider, or a wallet mutation. This is a
+definitive rejection before payment submission, including in a demo environment.
+Amounts are decimal strings; request IDs must be 12–80 letters, digits, hyphens
+or underscores. Unknown body fields are rejected.
+
+## Operator assignments
+
+`GET /assignments` authenticates the `operator` session and returns only that
+operator's buses and eligible conductors:
+
+```typescript
+{
+  ok: true,
+  buses: { id, fleetNumber, route, status, conductorId, conductorName }[],
+  conductors: { id, shortName, busFleet }[]
+}
+```
+
+`PATCH /assignments` accepts `{ "busId": "...", "conductorId": "..." }`.
+Explicit `"conductorId": null` removes the assignment; omitting it is invalid.
+The server always supplies the authenticated operator ID to the existing
+transactional assignment service. It checks bus and conductor ownership,
+rejects closing conductor accounts, serializes changes for that fleet, updates
+the dated and persistent assignment, and ends displaced shifts. Cross-fleet
+resources produce a business rejection without changing assignments.
+Success returns `{ "ok": true }`; a service rejection returns 422. No phone
+numbers or client-selected owner IDs are included in this contract.
+
+The existing operator session lookup continues to enforce the operator SMS
+verification policy. The verification challenge cookie alone cannot authorize
+an assignment. These are real database assignment operations; they do not
+depend on enabling money features.
+
+## Conductor paid-ticket capability
+
+`GET /tickets/verify` authenticates the `conductor` session and returns
+`{ ok: true, payment: PaymentCapability }`. It accepts no query parameters and
+does not look up or consume a code.
+
+`POST /tickets/verify` accepts `{ "code": "AB2C" }` and currently returns the
+same **503** `LIVE_PAYMENTS_NOT_CONFIGURED` response after validation and
+authentication. The existing `verifyCode` service can accept legacy/demo-funded
+rides and alter operator earned totals. Until a trustworthy live funding path
+exists, the native route never calls it. An existing code, non-demo account,
+positive wallet balance or environment flag is insufficient evidence of funding.
 
 ## Notifications
 
@@ -110,9 +222,22 @@ separate app topics and environment handling, backend event delivery/retries,
 invalid-token cleanup, Apple push capability/profiles, and a protected provider
 credential on the server. No fake successful APNs registration endpoint exists.
 
-## Validation performed locally
+## Validation
 
 `node --test tests/mobile-api-request.test.mjs` validates origin rejection,
 request body size/content handling, role/proof injection rejection, notification
-input scope, and private-cache headers. It does not exercise a database or SMS
-provider. Full route integration, deployment, and native device tests remain.
+input scope, and private-cache headers.
+
+`node --import tsx --test tests/mobile-business.test.ts` validates the new
+business transport and service boundaries with controlled dependencies: fixed
+session roles, identity/schema/origin rejection, scoped request arguments,
+private response headers, idempotency lookup, legacy funding labels, and
+unconditional monetary rejection in demo and production configurations. These
+tests do not exercise a real database or SMS provider.
+
+`npm test` includes an isolated local-PostgreSQL assignment integration test in
+`tests/flows.test.ts`. It exercises the real transaction through the native
+handler with only the session lookup replaced, checking cross-fleet rejection,
+displaced shift closure and explicit unassignment. Its database guard rejects
+nonlocal database URLs. The deployment workflow runs this against its test
+PostgreSQL service; no live assignment or payment is used as a test.

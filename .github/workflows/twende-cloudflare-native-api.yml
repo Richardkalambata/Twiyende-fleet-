@@ -8,7 +8,14 @@ on:
     paths:
       - .github/workflows/twende-cloudflare-native-api.yml
       - scripts/cloudflare-native-api.py
+      - scripts/check-native-business-api.py
       - tests/test_cloudflare_native_api.py
+      - tests/test_native_business_probe.py
+      - tests/mobile-business.test.ts
+      - tests/mobile-api-request.test.mjs
+      - tests/flows.test.ts
+      - app/api/mobile/v1/**
+      - lib/mobile/**
   workflow_dispatch:
 
 permissions:
@@ -27,6 +34,22 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Public, disposable fixture credentials. This service is isolated to this
+    # job; no production database credential is provided to the tests.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: twende
+          POSTGRES_PASSWORD: twende
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U twende -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         shell: bash
@@ -46,6 +69,7 @@ jobs:
       - name: Test deployment and API verification safeguards
         run: |
           python3 -m unittest discover -s tests -p 'test_cloudflare_native_api.py' -v
+          python3 -m unittest discover -s tests -p 'test_native_business_probe.py' -v
           python3 -m unittest discover -s mobile/ios/tests -p 'test_api_origin.py' -v
 
       - name: Verify the recovered release source is still current
@@ -80,8 +104,19 @@ jobs:
       - name: Install the locked dependencies
         run: npm ci --include=dev --no-audit --no-fund
 
-      - name: Test native request validation
-        run: node --test tests/mobile-api-request.test.mjs
+      - name: Test native role boundaries and unavailable payment protection
+        run: |
+          node --test tests/mobile-api-request.test.mjs
+          node --import tsx --test tests/mobile-business.test.ts
+          npm run typecheck
+
+      - name: Test real fleet services against the isolated fixture database
+        env:
+          DATABASE_URL: postgres://twende:twende@127.0.0.1:5432/twende_unit
+          DATABASE_URL_UNPOOLED: postgres://twende:twende@127.0.0.1:5432/twende_unit
+          TWENDE_ENV: test
+          TWENDE_WORKERS: '0'
+        run: npm test
 
       - name: Build the complete Cloudflare Worker including all native routes
         run: npm run build:cloudflare
@@ -119,13 +154,17 @@ jobs:
         run: python3 scripts/cloudflare-native-api.py verify --output-dir "$RUNNER_TEMP/twende-cloudflare"
 
       - name: Verify the live native routes and database health
-        run: python3 mobile/ios/scripts/check-api-origin.py
+        run: |
+          python3 mobile/ios/scripts/check-api-origin.py
+          python3 scripts/check-native-business-api.py --report "$RUNNER_TEMP/twende-cloudflare/business-api-report.json"
 
       - name: Save the public deployment evidence
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: Twende-Cloudflare-native-api-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/twende-cloudflare/deployment-report.json
+          path: |
+            ${{ runner.temp }}/twende-cloudflare/deployment-report.json
+            ${{ runner.temp }}/twende-cloudflare/business-api-report.json
           if-no-files-found: error
           retention-days: 30
 
