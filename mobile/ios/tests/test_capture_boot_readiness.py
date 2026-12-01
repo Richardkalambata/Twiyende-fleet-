@@ -50,7 +50,7 @@ class CaptureBootReadinessTests(unittest.TestCase):
 
     def test_bootstatus_success_does_not_query_state_or_invent_an_observation(self):
         success = subprocess.CompletedProcess(BOOT_COMMAND, 0, '', '')
-        with patch.object(CAPTURE.subprocess, 'run', return_value=success) as mocked:
+        with patch.object(CAPTURE, 'run_with_file_output', return_value=success) as mocked:
             observed = CAPTURE.wait_for_simulator_boot(UDID, RUNTIME)
         self.assertEqual(mocked.call_count, 1)
         self.assertEqual(mocked.call_args.args[0], BOOT_COMMAND)
@@ -60,7 +60,7 @@ class CaptureBootReadinessTests(unittest.TestCase):
         self.assertIsNone(observed['device_state_after_timeout'])
 
     def test_timeout_and_exact_booted_device_record_timeout_without_claiming_success(self):
-        with patch.object(CAPTURE.subprocess, 'run', side_effect=[self.timeout(), query_result()]) as mocked:
+        with patch.object(CAPTURE, 'run_with_file_output', side_effect=[self.timeout(), query_result()]) as mocked:
             observed = CAPTURE.wait_for_simulator_boot(UDID, RUNTIME)
         self.assert_one_fallback_query(mocked)
         self.assertEqual(observed['bootstatus_result'], 'timeout')
@@ -77,14 +77,14 @@ class CaptureBootReadinessTests(unittest.TestCase):
                                  ('booted', True), ('Booted', 1), (None, True)]:
             catalog = {'devices': {RUNTIME: [{'udid': UDID, 'state': state, 'isAvailable': available}]}}
             with self.subTest(state=state, available=available), patch.object(
-                    CAPTURE.subprocess, 'run', side_effect=[self.timeout(), query_result(catalog)]) as mocked:
+                    CAPTURE, 'run_with_file_output', side_effect=[self.timeout(), query_result(catalog)]) as mocked:
                 with self.assertRaisesRegex(CAPTURE.CaptureError, 'not available and Booted'):
                     CAPTURE.wait_for_simulator_boot(UDID, RUNTIME)
                 self.assert_one_fallback_query(mocked)
 
     def test_another_booted_device_is_not_a_substitute(self):
         catalog = {'devices': {RUNTIME: [{'udid': OTHER_UDID, 'state': 'Booted', 'isAvailable': True}]}}
-        with patch.object(CAPTURE.subprocess, 'run', side_effect=[self.timeout(), query_result(catalog)]) as mocked:
+        with patch.object(CAPTURE, 'run_with_file_output', side_effect=[self.timeout(), query_result(catalog)]) as mocked:
             with self.assertRaisesRegex(CAPTURE.CaptureError, 'missing or ambiguous'):
                 CAPTURE.wait_for_simulator_boot(UDID, RUNTIME)
         self.assert_one_fallback_query(mocked)
@@ -95,7 +95,7 @@ class CaptureBootReadinessTests(unittest.TestCase):
         moved = {'devices': {OTHER_RUNTIME: copy.deepcopy(BOOTED['devices'][RUNTIME])}}
         for catalog, expected in [(duplicate, 'missing or ambiguous'), (moved, 'runtime changed')]:
             with self.subTest(catalog=catalog), patch.object(
-                    CAPTURE.subprocess, 'run', side_effect=[self.timeout(), query_result(catalog)]) as mocked:
+                    CAPTURE, 'run_with_file_output', side_effect=[self.timeout(), query_result(catalog)]) as mocked:
                 with self.assertRaisesRegex(CAPTURE.CaptureError, expected):
                     CAPTURE.wait_for_simulator_boot(UDID, RUNTIME)
                 self.assert_one_fallback_query(mocked)
@@ -106,20 +106,20 @@ class CaptureBootReadinessTests(unittest.TestCase):
                    query_result({'devices': {RUNTIME: [{'udid': 1}]}})]
         for response in invalid:
             with self.subTest(stdout=response.stdout), patch.object(
-                    CAPTURE.subprocess, 'run', side_effect=[self.timeout(), response]) as mocked:
+                    CAPTURE, 'run_with_file_output', side_effect=[self.timeout(), response]) as mocked:
                 with self.assertRaises(CAPTURE.CaptureError):
                     CAPTURE.wait_for_simulator_boot(UDID, RUNTIME)
                 self.assert_one_fallback_query(mocked)
 
     def test_state_query_timeout_is_not_retried(self):
         query_timeout = subprocess.TimeoutExpired(QUERY_COMMAND, 60)
-        with patch.object(CAPTURE.subprocess, 'run', side_effect=[self.timeout(), query_timeout]) as mocked:
+        with patch.object(CAPTURE, 'run_with_file_output', side_effect=[self.timeout(), query_timeout]) as mocked:
             with self.assertRaisesRegex(CAPTURE.CaptureTimeout, '60s capture deadline'):
                 CAPTURE.wait_for_simulator_boot(UDID, RUNTIME)
         self.assert_one_fallback_query(mocked)
 
     def test_nonzero_state_query_is_not_retried_or_accepted(self):
-        with patch.object(CAPTURE.subprocess, 'run', side_effect=[self.timeout(), query_result(returncode=1)]) as mocked:
+        with patch.object(CAPTURE, 'run_with_file_output', side_effect=[self.timeout(), query_result(returncode=1)]) as mocked:
             with self.assertRaisesRegex(CAPTURE.CaptureError, 'failed with status 1'):
                 CAPTURE.wait_for_simulator_boot(UDID, RUNTIME)
         self.assert_one_fallback_query(mocked)
@@ -127,7 +127,7 @@ class CaptureBootReadinessTests(unittest.TestCase):
     def test_non_timeout_bootstatus_failure_has_no_fallback(self):
         failures = [subprocess.CompletedProcess(BOOT_COMMAND, 1, '', 'boot failed'), FileNotFoundError(2, 'missing')]
         for failure in failures:
-            with self.subTest(failure=failure), patch.object(CAPTURE.subprocess, 'run', side_effect=[failure]) as mocked:
+            with self.subTest(failure=failure), patch.object(CAPTURE, 'run_with_file_output', side_effect=[failure]) as mocked:
                 with self.assertRaises(CAPTURE.CaptureError) as raised:
                     CAPTURE.wait_for_simulator_boot(UDID, RUNTIME)
                 self.assertNotIsInstance(raised.exception, CAPTURE.CaptureTimeout)

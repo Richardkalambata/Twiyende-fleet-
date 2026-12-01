@@ -43,6 +43,8 @@ PREFERRED_RUNTIME = (26, 2)
 CATALOG_TIMEOUT_SECONDS = 360
 BOOTSTATUS_TIMEOUT_SECONDS = 360
 BOOT_STATE_QUERY_TIMEOUT_SECONDS = 60
+COMMAND_OUTPUT_LIMIT_BYTES = 8 * 1024 * 1024
+TIMEOUT_OUTPUT_TAIL_BYTES = 2400
 
 VISION_SOURCE = r'''
 import Foundation
@@ -93,15 +95,45 @@ def bounded_output(value: str | bytes | None, limit: int = 2400) -> str:
     return (value or '')[-limit:]
 
 
+def run_with_file_output(arguments: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
+    """Wait for the direct client, without requiring inherited pipes to close.
+
+    Output goes to private temporary files, never a pipe whose EOF may depend
+    on a daemon descended from the command. Reads are bounded in memory; the
+    ordinary subprocess timeout still applies to the direct client. Trusted
+    tools can write to disk during that bounded command, so this is a read cap,
+    not a claim that all descendant writes have a hard filesystem quota.
+    """
+    def read_output(stream, *, tail: bool = False) -> bytes:
+        size = os.fstat(stream.fileno()).st_size
+        if tail:
+            start = max(0, size - TIMEOUT_OUTPUT_TAIL_BYTES)
+            return os.pread(stream.fileno(), min(size, TIMEOUT_OUTPUT_TAIL_BYTES), start)
+        require(size <= COMMAND_OUTPUT_LIMIT_BYTES, 'A capture command exceeded the bounded output limit.')
+        # pread leaves the inherited file offset untouched if a descendant is
+        # still using the same file description after the direct client exits.
+        return os.pread(stream.fileno(), size, 0)
+
+    with tempfile.TemporaryFile() as stdout_file, tempfile.TemporaryFile() as stderr_file:
+        try:
+            result = subprocess.run(arguments, cwd=cwd, stdout=stdout_file, stderr=stderr_file,
+                                    timeout=timeout, check=False)
+        except subprocess.TimeoutExpired as error:
+            # Preserve the existing command() timeout type and diagnostics,
+            # without reading unbounded output or waiting for a descendant.
+            raise subprocess.TimeoutExpired(error.cmd, error.timeout,
+                output=read_output(stdout_file, tail=True), stderr=read_output(stderr_file, tail=True)) from error
+        return subprocess.CompletedProcess(arguments, result.returncode,
+            read_output(stdout_file).decode('utf-8'), read_output(stderr_file).decode('utf-8'))
+
+
 def command(arguments: list[str], *, timeout: int = 120, check: bool = True) -> subprocess.CompletedProcess:
     # This job receives no account/signing secrets. Keep the concrete tool and
     # subcommand visible so a timed-out boot, install or OCR call is identifiable.
     label = shlex.join(arguments[:7])[:450]
     print(f'[capture] Starting {label} (deadline {timeout}s)', flush=True)
     try:
-        result = subprocess.run(arguments, cwd=REPOSITORY_ROOT, text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                timeout=timeout, check=False)
+        result = run_with_file_output(arguments, cwd=REPOSITORY_ROOT, timeout=timeout)
     except subprocess.TimeoutExpired as error:
         detail = '\n'.join(part for part in (
             'Partial stdout: ' + bounded_output(error.stdout) if error.stdout else '',
