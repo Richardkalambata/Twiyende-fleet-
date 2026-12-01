@@ -313,32 +313,34 @@ def main() -> int:
         command(['xcrun', '--sdk', 'macosx', 'swiftc', str(swift_file), '-o', str(probe)], timeout=180)
         staging = temporary / 'final-captures'
         staging.mkdir()
-        for flavor, bundle_id, filename, default_role in APPS:
-            scheme = 'Twende' + flavor
-            derived = temporary / f'derived-{flavor}'
-            # Local ad-hoc Simulator signing preserves ordinary Keychain
-            # behaviour without importing any Apple certificate or profile.
-            command(['xcodebuild', '-quiet', '-project', str(IOS_ROOT / 'Twende.xcodeproj'),
-                     '-scheme', scheme, '-configuration', 'Release', '-sdk', 'iphonesimulator',
-                     '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived),
-                     'CODE_SIGN_IDENTITY=-', 'AD_HOC_CODE_SIGNING_ALLOWED=YES',
-                     'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGN_STYLE=Automatic', 'DEVELOPMENT_TEAM=',
-                     'PROVISIONING_PROFILE_SPECIFIER=', 'MARKETING_VERSION=1.0.0', 'CURRENT_PROJECT_VERSION=1',
-                     f'TWENDE_SOURCE_COMMIT={source_sha}', f'TWENDE_API_BASE_URL={OFFICIAL_ORIGIN}', 'build'],
-                    timeout=600)
-            app = derived / f'Build/Products/Release-iphonesimulator/{scheme}.app'
-            built = inspect_bundle(app, bundle_id, source_sha)
-            udid = command(['xcrun', 'simctl', 'create', f'Twende-{flavor}-{os.environ.get("GITHUB_RUN_ID", "capture")}',
-                            template['deviceTypeIdentifier'], runtime['identifier']]).stdout.strip()
-            require(re.fullmatch(r'[0-9A-Fa-f-]{36}', udid) is not None,
-                    'The capture Simulator could not be created.')
-            try:
-                command(['xcrun', 'simctl', 'boot', udid])
-                command(['open', '-a', str(simulator_application), '--args', '-CurrentDeviceUDID', udid], timeout=30)
-                # Fresh Simulator cold boot is the one operation given a
-                # larger bound; other command and OCR deadlines are unchanged.
-                command(['xcrun', 'simctl', 'bootstatus', udid, '-b'], timeout=360)
-                command(['xcrun', 'simctl', 'install', udid, str(app)])
+        udid = command(['xcrun', 'simctl', 'create', f'Twende-Capture-{os.environ.get("GITHUB_RUN_ID", "capture")}',
+                        template['deviceTypeIdentifier'], runtime['identifier']]).stdout.strip()
+        require(re.fullmatch(r'[0-9A-Fa-f-]{36}', udid) is not None,
+                'The capture Simulator could not be created.')
+        try:
+            command(['xcrun', 'simctl', 'boot', udid])
+            command(['open', '-a', str(simulator_application), '--args', '-CurrentDeviceUDID', udid], timeout=30)
+            command(['xcrun', 'simctl', 'bootstatus', udid, '-b'], timeout=360)
+            # Boot once before compiling, giving newly started services time
+            # to settle. Separate bundle IDs keep each app's fresh state isolated.
+            for flavor, bundle_id, filename, default_role in APPS:
+                scheme = 'Twende' + flavor
+                derived = temporary / f'derived-{flavor}'
+                # Local ad-hoc Simulator signing preserves ordinary Keychain
+                # behaviour without importing any Apple certificate or profile.
+                command(['xcodebuild', '-quiet', '-project', str(IOS_ROOT / 'Twende.xcodeproj'),
+                         '-scheme', scheme, '-configuration', 'Release', '-sdk', 'iphonesimulator',
+                         '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived),
+                         'CODE_SIGN_IDENTITY=-', 'AD_HOC_CODE_SIGNING_ALLOWED=YES',
+                         'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGN_STYLE=Automatic', 'DEVELOPMENT_TEAM=',
+                         'PROVISIONING_PROFILE_SPECIFIER=', 'MARKETING_VERSION=1.0.0', 'CURRENT_PROJECT_VERSION=1',
+                         f'TWENDE_SOURCE_COMMIT={source_sha}', f'TWENDE_API_BASE_URL={OFFICIAL_ORIGIN}', 'build'],
+                        timeout=600)
+                app = derived / f'Build/Products/Release-iphonesimulator/{scheme}.app'
+                built = inspect_bundle(app, bundle_id, source_sha)
+                # The observed Intel runner install exceeded 120 seconds after
+                # a successful cold boot; retain a bounded, operation-specific wait.
+                command(['xcrun', 'simctl', 'install', udid, str(app)], timeout=360)
                 installed_path = Path(command(['xcrun', 'simctl', 'get_app_container', udid, bundle_id, 'app']).stdout.strip())
                 installed = inspect_bundle(installed_path, bundle_id, source_sha)
                 require(installed == built, 'The installed Simulator application differs from the just-built application.')
@@ -364,8 +366,8 @@ def main() -> int:
                     'approved_by_richard': False,
                 })
                 print(f'Captured {filename}: {inspection["width"]}x{inspection["height"]}; actual Welcome readiness passed.', flush=True)
-            finally:
-                cleanup_simulator(udid)
+        finally:
+            cleanup_simulator(udid)
         require(len(images) == 2, 'Both real Welcome captures are required before publishing the partial set.')
         manifest = {
             'schema_version': 1, 'capture_status': 'partial: signed-out Welcome screens only',
@@ -382,6 +384,7 @@ def main() -> int:
             'business_mutations_performed': False, 'location_simulation_used': False,
             'images_generated_or_ui_modified': False,
             'device_model': template['name'], 'device_type_identifier': template['deviceTypeIdentifier'],
+            'simulator_strategy': 'One fresh Simulator reused for the two distinct app bundle IDs',
             'runtime_identifier': runtime['identifier'], 'runtime_version': runtime['version'],
             'runtime_build_version': runtime.get('buildversion'),
             'simulator_application': str(simulator_application),
