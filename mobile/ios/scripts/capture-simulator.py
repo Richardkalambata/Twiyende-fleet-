@@ -41,6 +41,8 @@ DEVICE_PREFERENCE = ('iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16',
 ACCEPTED_DIMENSIONS = {(1206, 2622), (1179, 2556)}
 PREFERRED_RUNTIME = (26, 2)
 CATALOG_TIMEOUT_SECONDS = 360
+BOOTSTATUS_TIMEOUT_SECONDS = 360
+BOOT_STATE_QUERY_TIMEOUT_SECONDS = 60
 
 VISION_SOURCE = r'''
 import Foundation
@@ -183,6 +185,61 @@ def discover_simulator_catalog() -> dict:
         inventory = json_command(arguments, timeout=CATALOG_TIMEOUT_SECONDS)
     validate_simulator_catalog(inventory)
     return inventory
+
+
+def require_exact_booted_device(udid: str, runtime_id: str) -> dict:
+    """Observe only our fresh device; Booted is not a framebuffer-ready claim."""
+    inventory = json_command(['xcrun', 'simctl', 'list', 'devices', '--json'],
+                             timeout=BOOT_STATE_QUERY_TIMEOUT_SECONDS)
+    devices = inventory.get('devices')
+    require(isinstance(devices, dict), 'The Simulator state query has an unexpected JSON shape.')
+    matches = []
+    for observed_runtime, entries in devices.items():
+        require(isinstance(observed_runtime, str) and isinstance(entries, list),
+                'The Simulator state query has an unexpected JSON shape.')
+        for device in entries:
+            require(isinstance(device, dict) and isinstance(device.get('udid'), str),
+                    'The Simulator state query has an unexpected JSON shape.')
+            if device['udid'] == udid:
+                matches.append((observed_runtime, device))
+    require(len(matches) == 1, 'The fresh capture Simulator was missing or ambiguous after the bootstatus timeout.')
+    observed_runtime, device = matches[0]
+    require(observed_runtime == runtime_id,
+            'The capture Simulator runtime changed after the bootstatus timeout.')
+    require(device.get('isAvailable') is True and device.get('state') == 'Booted',
+            'The exact capture Simulator is not available and Booted after the bootstatus timeout.')
+    return {
+        'udid': device['udid'],
+        'runtime_identifier': observed_runtime,
+        'state': device['state'],
+        'is_available': device['isAvailable'],
+        'observed_at_utc': now(),
+        'query_deadline_seconds': BOOT_STATE_QUERY_TIMEOUT_SECONDS,
+    }
+
+
+def wait_for_simulator_boot(udid: str, runtime_id: str) -> dict:
+    observation = {
+        'bootstatus_result': 'success',
+        'bootstatus_deadline_seconds': BOOTSTATUS_TIMEOUT_SECONDS,
+        'timeout_fallback_used': False,
+        'device_state_after_timeout': None,
+    }
+    try:
+        command(['xcrun', 'simctl', 'bootstatus', udid, '-b'], timeout=BOOTSTATUS_TIMEOUT_SECONDS)
+    except CaptureTimeout as error:
+        # A timed-out bootstatus client is not proof that this device failed to
+        # boot. Do one bounded observation, without rebooting it or choosing a
+        # different device. All install, identity, launch and actual-framebuffer
+        # checks below remain mandatory; neither Booted nor this return value
+        # is enough to publish a screenshot.
+        print(f'[capture] bootstatus timed out: {error}\n'
+              '[capture] Checking the exact capture device once; actual app readiness remains mandatory.',
+              file=sys.stderr, flush=True)
+        observation['device_state_after_timeout'] = require_exact_booted_device(udid, runtime_id)
+        observation['bootstatus_result'] = 'timeout'
+        observation['timeout_fallback_used'] = True
+    return observation
 
 
 def sha256(path: Path) -> str:
@@ -380,7 +437,7 @@ def main() -> int:
                 # installation, launch and framebuffer checks remain mandatory.
                 print(f'[capture] Simulator GUI launch was not confirmed: {str(error)[:2400]}\n'
                       'Continuing to the mandatory Simulator readiness checks.', file=sys.stderr, flush=True)
-            command(['xcrun', 'simctl', 'bootstatus', udid, '-b'], timeout=360)
+            boot_observation = wait_for_simulator_boot(udid, runtime['identifier'])
             # Boot once before compiling, giving newly started services time
             # to settle. Separate bundle IDs keep each app's fresh state isolated.
             for flavor, bundle_id, filename, default_role in APPS:
@@ -449,6 +506,9 @@ def main() -> int:
             'runtime_build_version': runtime.get('buildversion'),
             'simulator_application': str(simulator_application),
             'simulator_gui_open_confirmed': simulator_gui_open_confirmed,
+            'simulator_boot_observation': boot_observation,
+            'capture_readiness_basis': 'Successful app installation, installed-bundle identity verification, '
+                                       'launch, and Apple Vision checks of the actual Welcome framebuffer for both apps.',
             'xcode_version': xcode_version, 'simulator_sdk_version': sdk, 'screenshots': images,
             'limitations': [
                 'These two images are a partial review set; authenticated screens have not been captured.',
