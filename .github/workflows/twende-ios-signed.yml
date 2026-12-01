@@ -134,9 +134,9 @@ jobs:
       github.ref == 'refs/heads/ios/2026-11-28-native-app' &&
       needs.signed-ipa.result == 'success'
     runs-on: macos-26-intel
-    # Allow the bounded cold CoreSimulator catalog retry in addition to boot,
-    # two Release builds and two verified framebuffer captures.
-    timeout-minutes: 40
+    # Allow two sequential 900s Simulator builds before device creation, plus
+    # bounded catalog retry, boot, installs, identity checks and real captures.
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
