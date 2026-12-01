@@ -40,6 +40,7 @@ DEVICE_PREFERENCE = ('iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16',
                      'iPhone 15 Pro', 'iPhone 15', 'iPhone 14 Pro')
 ACCEPTED_DIMENSIONS = {(1206, 2622), (1179, 2556)}
 PREFERRED_RUNTIME = (26, 2)
+CATALOG_TIMEOUT_SECONDS = 360
 
 VISION_SOURCE = r'''
 import Foundation
@@ -75,6 +76,10 @@ class CaptureError(Exception):
     pass
 
 
+class CaptureTimeout(CaptureError):
+    """A client deadline, distinguishable from tool/JSON/validation failures."""
+
+
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise CaptureError(message)
@@ -100,7 +105,7 @@ def command(arguments: list[str], *, timeout: int = 120, check: bool = True) -> 
             'Partial stdout: ' + bounded_output(error.stdout) if error.stdout else '',
             'Partial stderr: ' + bounded_output(error.stderr) if error.stderr else '',
         ) if part)
-        raise CaptureError(f'{label} exceeded its {timeout}s capture deadline.\n{detail}') from error
+        raise CaptureTimeout(f'{label} exceeded its {timeout}s capture deadline.\n{detail}') from error
     except OSError as error:
         raise CaptureError(f'{label} could not start (OS error {error.errno}).') from error
     if check and result.returncode != 0:
@@ -124,13 +129,60 @@ def cleanup_simulator(udid: str) -> None:
             print(f'[capture] Cleanup warning: {error}', file=sys.stderr, flush=True)
 
 
-def json_command(arguments: list[str]) -> dict:
+def json_command(arguments: list[str], *, timeout: int = 120) -> dict:
     try:
-        value = json.loads(command(arguments).stdout)
-    except ValueError as error:
+        value = json.loads(command(arguments, timeout=timeout).stdout)
+    except (ValueError, RecursionError) as error:
         raise CaptureError('A capture tool returned invalid JSON.') from error
     require(isinstance(value, dict), 'A capture tool returned an unexpected JSON shape.')
     return value
+
+
+def validate_simulator_catalog(inventory: dict) -> None:
+    """Reject malformed catalog structure before choosing a real device."""
+    runtimes = inventory.get('runtimes')
+    devices = inventory.get('devices')
+    device_types = inventory.get('devicetypes')
+    require(isinstance(runtimes, list) and isinstance(devices, dict) and isinstance(device_types, list),
+            'The Simulator catalog has an unexpected JSON shape.')
+    for runtime in runtimes:
+        require(isinstance(runtime, dict)
+                and isinstance(runtime.get('identifier'), str)
+                and isinstance(runtime.get('version'), str)
+                and isinstance(runtime.get('isAvailable'), bool),
+                'The Simulator runtime catalog has an unexpected JSON shape.')
+    for runtime_id, items in devices.items():
+        require(isinstance(runtime_id, str) and isinstance(items, list),
+                'The Simulator device catalog has an unexpected JSON shape.')
+        for device in items:
+            require(isinstance(device, dict)
+                    and isinstance(device.get('name'), str)
+                    and isinstance(device.get('isAvailable'), bool)
+                    and ('deviceTypeIdentifier' not in device or isinstance(device['deviceTypeIdentifier'], str)),
+                    'The Simulator device catalog has an unexpected JSON shape.')
+    for device_type in device_types:
+        require(isinstance(device_type, dict)
+                and isinstance(device_type.get('identifier'), str)
+                and isinstance(device_type.get('name'), str),
+                'The Simulator device-type catalog has an unexpected JSON shape.')
+
+
+def discover_simulator_catalog() -> dict:
+    # The observed cold Intel runner exceeded 120s before even listing devices.
+    # Give catalog/service startup its own bounded budget. CoreSimulatorService
+    # may finish starting after a timed-out simctl client has been killed, so
+    # retry that one read once. Do not start a default/extra Simulator, restart
+    # the service, or retry invalid JSON, nonzero exits or unavailable tools.
+    arguments = ['xcrun', 'simctl', 'list', '--json']
+    try:
+        inventory = json_command(arguments, timeout=CATALOG_TIMEOUT_SECONDS)
+    except CaptureTimeout as error:
+        print(f'[capture] Initial Simulator catalog startup timed out: {error}\n'
+              '[capture] Retrying the catalog read once while the service finishes starting.',
+              file=sys.stderr, flush=True)
+        inventory = json_command(arguments, timeout=CATALOG_TIMEOUT_SECONDS)
+    validate_simulator_catalog(inventory)
+    return inventory
 
 
 def sha256(path: Path) -> str:
@@ -301,7 +353,7 @@ def main() -> int:
     command([sys.executable, str(IOS_ROOT / 'scripts/generate-project.py')])
     require(not command(['git', 'diff', '--name-only']).stdout.strip(),
             'Project generation changed tracked source; commit the generated project before capture.')
-    inventory = json_command(['xcrun', 'simctl', 'list', '--json'])
+    inventory = discover_simulator_catalog()
     template, runtime = select_simulator(inventory)
     print(f'Capturing exact source {source_sha} on {template["name"]}, iOS {runtime["version"]}.', flush=True)
     images = []
