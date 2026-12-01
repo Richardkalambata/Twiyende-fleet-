@@ -16,6 +16,7 @@ from pathlib import Path
 import platform
 import plistlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -38,6 +39,7 @@ APPS = (
 DEVICE_PREFERENCE = ('iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16',
                      'iPhone 15 Pro', 'iPhone 15', 'iPhone 14 Pro')
 ACCEPTED_DIMENSIONS = {(1206, 2622), (1179, 2556)}
+PREFERRED_RUNTIME = (26, 2)
 
 VISION_SOURCE = r'''
 import Foundation
@@ -78,19 +80,48 @@ def require(condition: bool, message: str) -> None:
         raise CaptureError(message)
 
 
+def bounded_output(value: str | bytes | None, limit: int = 2400) -> str:
+    if isinstance(value, bytes):
+        value = value.decode('utf-8', errors='replace')
+    return (value or '')[-limit:]
+
+
 def command(arguments: list[str], *, timeout: int = 120, check: bool = True) -> subprocess.CompletedProcess:
+    # This job receives no account/signing secrets. Keep the concrete tool and
+    # subcommand visible so a timed-out boot, install or OCR call is identifiable.
+    label = shlex.join(arguments[:7])[:450]
+    print(f'[capture] Starting {label} (deadline {timeout}s)', flush=True)
     try:
         result = subprocess.run(arguments, cwd=REPOSITORY_ROOT, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=timeout, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise CaptureError(f'{Path(arguments[0]).name} could not complete within its capture deadline.') from error
+    except subprocess.TimeoutExpired as error:
+        detail = '\n'.join(part for part in (
+            'Partial stdout: ' + bounded_output(error.stdout) if error.stdout else '',
+            'Partial stderr: ' + bounded_output(error.stderr) if error.stderr else '',
+        ) if part)
+        raise CaptureError(f'{label} exceeded its {timeout}s capture deadline.\n{detail}') from error
+    except OSError as error:
+        raise CaptureError(f'{label} could not start (OS error {error.errno}).') from error
     if check and result.returncode != 0:
         # The job receives no secrets or accounts; still avoid dumping a full
         # process environment or unbounded build logs into the artifact.
-        detail = (result.stderr or result.stdout)[-5000:]
-        raise CaptureError(f'{Path(arguments[0]).name} failed with status {result.returncode}.\n{detail}')
+        detail = bounded_output(result.stderr or result.stdout, 5000)
+        raise CaptureError(f'{label} failed with status {result.returncode}.\n{detail}')
     return result
+
+
+def cleanup_simulator(udid: str) -> None:
+    # Always try both operations. Cleanup must not replace the original capture
+    # failure with an unrelated shutdown timeout and hide its useful evidence.
+    for action in ('shutdown', 'delete'):
+        try:
+            result = command(['xcrun', 'simctl', action, udid], timeout=30, check=False)
+            if result.returncode != 0:
+                print(f'[capture] Cleanup {action} returned {result.returncode}: '
+                      f'{bounded_output(result.stderr or result.stdout, 1000)}', file=sys.stderr, flush=True)
+        except CaptureError as error:
+            print(f'[capture] Cleanup warning: {error}', file=sys.stderr, flush=True)
 
 
 def json_command(arguments: list[str]) -> dict:
@@ -130,7 +161,12 @@ def select_simulator(inventory: dict) -> tuple[dict, dict]:
         for device in devices:
             name = device.get('name')
             if device.get('isAvailable') is True and name in DEVICE_PREFERENCE:
-                choices.append((version(runtimes[runtime_id]['version']),
+                runtime_version = version(runtimes[runtime_id]['version'])
+                # Prefer the already installed 26.2 runtime when available.
+                # Otherwise retain discovery of the newest available runtime;
+                # never download one or mislabel the runtime in the manifest.
+                runtime_rank = (runtime_version[:2] == PREFERRED_RUNTIME, runtime_version)
+                choices.append((runtime_rank,
                                 -DEVICE_PREFERENCE.index(name), device, runtimes[runtime_id]))
     require(bool(choices), 'No installed, available iPhone Simulator with an accepted medium Dynamic Island display was found.')
     _, _, template, runtime = max(choices, key=lambda choice: choice[:2])
@@ -259,6 +295,9 @@ def main() -> int:
     xcode_version = command(['xcodebuild', '-version']).stdout.strip()
     sdk = command(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-version']).stdout.strip()
     require(version(sdk) >= (26,), 'Select Xcode with an iOS Simulator 26 or newer SDK.')
+    developer_directory = Path(command(['xcode-select', '-p']).stdout.strip())
+    simulator_application = developer_directory / 'Applications/Simulator.app'
+    require(simulator_application.is_dir(), 'The selected Xcode Simulator application is missing.')
     command([sys.executable, str(IOS_ROOT / 'scripts/generate-project.py')])
     require(not command(['git', 'diff', '--name-only']).stdout.strip(),
             'Project generation changed tracked source; commit the generated project before capture.')
@@ -295,7 +334,10 @@ def main() -> int:
                     'The capture Simulator could not be created.')
             try:
                 command(['xcrun', 'simctl', 'boot', udid])
-                command(['xcrun', 'simctl', 'bootstatus', udid, '-b'], timeout=240)
+                command(['open', '-a', str(simulator_application), '--args', '-CurrentDeviceUDID', udid], timeout=30)
+                # Fresh Simulator cold boot is the one operation given a
+                # larger bound; other command and OCR deadlines are unchanged.
+                command(['xcrun', 'simctl', 'bootstatus', udid, '-b'], timeout=360)
                 command(['xcrun', 'simctl', 'install', udid, str(app)])
                 installed_path = Path(command(['xcrun', 'simctl', 'get_app_container', udid, bundle_id, 'app']).stdout.strip())
                 installed = inspect_bundle(installed_path, bundle_id, source_sha)
@@ -323,8 +365,7 @@ def main() -> int:
                 })
                 print(f'Captured {filename}: {inspection["width"]}x{inspection["height"]}; actual Welcome readiness passed.', flush=True)
             finally:
-                command(['xcrun', 'simctl', 'shutdown', udid], check=False)
-                command(['xcrun', 'simctl', 'delete', udid], check=False)
+                cleanup_simulator(udid)
         require(len(images) == 2, 'Both real Welcome captures are required before publishing the partial set.')
         manifest = {
             'schema_version': 1, 'capture_status': 'partial: signed-out Welcome screens only',
@@ -343,6 +384,7 @@ def main() -> int:
             'device_model': template['name'], 'device_type_identifier': template['deviceTypeIdentifier'],
             'runtime_identifier': runtime['identifier'], 'runtime_version': runtime['version'],
             'runtime_build_version': runtime.get('buildversion'),
+            'simulator_application': str(simulator_application),
             'xcode_version': xcode_version, 'simulator_sdk_version': sdk, 'screenshots': images,
             'limitations': [
                 'These two images are a partial review set; authenticated screens have not been captured.',
