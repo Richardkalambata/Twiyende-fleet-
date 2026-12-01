@@ -16,7 +16,8 @@ permissions:
 
 concurrency:
   group: twende-ios-signing-${{ github.ref }}
-  cancel-in-progress: false
+  # A new reviewed revision supersedes our queued export/capture attempt.
+  cancel-in-progress: true
 
 jobs:
   signed-ipa:
@@ -28,7 +29,9 @@ jobs:
       github.repository == 'Richardkalambata/Twiyende-fleet-' &&
       github.ref == 'refs/heads/ios/2026-11-28-native-app' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-26
+    # Standard Intel runner: the ARM pool failed to allocate a runner on Dec 1.
+    # Xcode and the actual SDK are still checked before signing.
+    runs-on: macos-26-intel
     timeout-minutes: 35
     defaults:
       run:
@@ -126,7 +129,7 @@ jobs:
       github.repository == 'Richardkalambata/Twiyende-fleet-' &&
       github.ref == 'refs/heads/ios/2026-11-28-native-app' &&
       needs.signed-ipa.result == 'success'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     defaults:
       run:
