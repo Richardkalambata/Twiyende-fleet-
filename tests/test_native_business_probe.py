@@ -2,6 +2,7 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/check-native-business-api.py'
@@ -24,6 +25,28 @@ def response(url):
 
 
 class NativeBusinessProbeTests(unittest.TestCase):
+    def test_deployment_delay_retries_but_requires_a_complete_successful_attempt(self):
+        failed = PROBE.run_checks(PROBE.OFFICIAL_ORIGIN, fetch=lambda _: (404, HEADERS, b''))
+        passed = PROBE.run_checks(PROBE.OFFICIAL_ORIGIN, fetch=response)
+        waits = []
+        with patch.object(PROBE, 'run_checks', side_effect=[failed, passed]) as checks:
+            result = PROBE.wait_for_checks(PROBE.OFFICIAL_ORIGIN, 5, 30, sleep=waits.append)
+        self.assertTrue(result['api_transport_ready'])
+        self.assertEqual(checks.call_count, 2)
+        self.assertEqual(waits, [30])
+        self.assertEqual([x['api_transport_ready'] for x in result['attempts']], [False, True])
+
+    def test_persistent_failure_exhausts_the_bound_without_passing_or_sleeping_after_last(self):
+        waits = []
+        result = PROBE.wait_for_checks(PROBE.OFFICIAL_ORIGIN, 3, 20,
+            fetch=lambda _: (404, HEADERS, b''), sleep=waits.append)
+        self.assertFalse(result['api_transport_ready'])
+        self.assertEqual(len(result['attempts']), 3)
+        self.assertEqual(waits, [20, 20])
+        for attempts, delay in ((0, 0), (6, 0), (1, -1), (1, 31)):
+            with self.subTest(attempts=attempts, delay=delay), self.assertRaises(PROBE.API.ProbeError):
+                PROBE.wait_for_checks(PROBE.OFFICIAL_ORIGIN, attempts, delay, fetch=response)
+
     def test_checks_all_three_roles_and_business_routes_without_claiming_real_payments(self):
         requested = []
 

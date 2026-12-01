@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import time
 
 
 OFFICIAL_ORIGIN = 'https://twende-fleet-refresh.richardkalambata495.workers.dev'
@@ -53,12 +54,33 @@ def run_checks(origin: str, fetch=None) -> dict:
     }
 
 
+def wait_for_checks(origin: str, attempts: int = 1, retry_delay: int = 0,
+                    fetch=None, sleep=time.sleep) -> dict:
+    if not 1 <= attempts <= 5 or not 0 <= retry_delay <= 30:
+        raise API.ProbeError('Probe retries must be bounded to 1–5 attempts and 0–30 seconds between attempts.')
+    history = []
+    for attempt in range(1, attempts + 1):
+        report = run_checks(origin, fetch=fetch)
+        history.append({'attempt': attempt, 'checked_at': report['checked_at'],
+                        'api_transport_ready': report['api_transport_ready'], 'checks': report['checks']})
+        if report['api_transport_ready'] or attempt == attempts:
+            report['attempts'] = history
+            return report
+        # The deployment control plane can confirm the new version before all
+        # public paths are served. Retrying never changes the required contract.
+        print(f'Native API boundary attempt {attempt}/{attempts} is not ready; retrying after {retry_delay} seconds.', flush=True)
+        sleep(retry_delay)
+    raise AssertionError('The bounded probe loop did not return.')
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--report', type=Path)
+    parser.add_argument('--attempts', type=int, default=1)
+    parser.add_argument('--retry-delay', type=int, default=0)
     args = parser.parse_args()
     try:
-        report = run_checks(os.environ.get('TWENDE_API_ORIGIN', ''))
+        report = wait_for_checks(os.environ.get('TWENDE_API_ORIGIN', ''), args.attempts, args.retry_delay)
     except API.ProbeError as error:
         print('::error::' + str(error))
         return 1
