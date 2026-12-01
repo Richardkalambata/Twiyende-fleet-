@@ -65,6 +65,8 @@ struct AppConfiguration {
 enum ClientError: LocalizedError {
     case configuration, signInRequired, invalidResponse, redirected, secureStorage
     case server(String), forbidden(String)
+    case codedServer(String, String)
+    case pendingFareStorage
     var errorDescription: String? {
         switch self {
         case .configuration: return "The secure Twende service address has not been configured for this build."
@@ -73,7 +75,14 @@ enum ClientError: LocalizedError {
         case .redirected: return "The service redirected this request. Check the configured service address."
         case .secureStorage: return "Your session could not be stored securely on this iPhone. Please sign in again."
         case .server(let message), .forbidden(let message): return message
+        case .codedServer(_, let message): return message
+        case .pendingFareStorage: return "An unfinished fare could not be saved or recovered securely. New payments are paused on this iPhone to prevent duplicate charges."
         }
+    }
+
+    var serverCode: String? {
+        if case .codedServer(let code, _) = self { return code }
+        return nil
     }
 }
 
@@ -97,7 +106,7 @@ struct Ride: Decodable, Identifiable {
     let whenLabel: String
     let code: String
     var statusLabel: String {
-        switch status { case "verified": return "Completed"; case "void": return "Cancelled"; default: return "Pending" }
+        switch status { case "verified": return "Marked verified"; case "void": return "Cancelled"; default: return "Pending" }
     }
 }
 
@@ -126,6 +135,7 @@ struct Overview: Decodable {
     let rides: [Ride]
     let notices: [Notice]
     let paymentMode: String
+    let payment: PaymentCapability?
 }
 
 struct SessionResponse: Decodable {
@@ -137,7 +147,96 @@ struct SessionResponse: Decodable {
 
 struct SimpleResponse: Decodable { let ok: Bool }
 struct NoticesResponse: Decodable { let ok: Bool; let notices: [Notice] }
-struct ServerError: Decodable { let message: String?; let error: String? }
+struct ServerError: Decodable { let message: String?; let error: String?; let code: String? }
+
+struct PaymentCapability: Decodable {
+    let mode: String
+    let available: Bool
+    let canVerifyTickets: Bool
+    let liveProviderReady: Bool
+    let reasonCode: String?
+    let message: String
+
+    // A demo provider or an incomplete capability response must never enable
+    // a real-money button. The backend remains the authoritative enforcement.
+    var canPayLiveFare: Bool { mode == "live" && available && liveProviderReady }
+    var canVerifyLiveTicket: Bool { mode == "live" && canVerifyTickets && liveProviderReady }
+    static let unavailable = PaymentCapability(mode: "unavailable", available: false,
+        canVerifyTickets: false, liveProviderReady: false,
+        reasonCode: "LIVE_PAYMENTS_NOT_CONFIGURED", message: "Payments are currently unavailable.")
+}
+
+struct FareBusOption: Decodable {
+    let fleetNumber: String
+    let route: String?
+    let status: String
+    let defaultFareNgwee: Int
+    let fareNgwee: [Int]
+}
+
+struct FareQuoteResponse: Decodable {
+    let ok: Bool
+    let bus: FareBusOption
+    let balanceNgwee: Int
+    let payment: PaymentCapability
+}
+
+struct FareReceipt: Decodable, Identifiable {
+    let id: String
+    let code: String
+    let fleetNumber: String
+    let route: String?
+    let amountNgwee: Int
+    let status: String
+    let createdAt: Double
+    let verifiedAt: Double?
+    let balanceNgwee: Int
+    let fundingVerified: Bool?
+
+    var hasVerifiedFunding: Bool { fundingVerified == true }
+    var statusLabel: String {
+        switch status { case "verified": return "Marked verified"; case "void": return "Cancelled"; default: return "Pending" }
+    }
+    func canPresentBoardingCode(payment: PaymentCapability) -> Bool {
+        hasVerifiedFunding && status == "pending" && payment.canVerifyLiveTicket
+    }
+}
+
+struct FareReceiptResponse: Decodable { let ok: Bool; let receipt: FareReceipt; let payment: PaymentCapability }
+struct FarePaymentResponse: Decodable { let ok: Bool; let rideId: String }
+
+struct AssignmentBus: Decodable, Identifiable {
+    let id: String
+    let fleetNumber: String
+    let route: String?
+    let status: String
+    let conductorId: String?
+    let conductorName: String?
+}
+
+struct AssignmentConductor: Decodable, Identifiable {
+    let id: String
+    let shortName: String
+    let busFleet: String?
+}
+
+struct AssignmentsResponse: Decodable {
+    let ok: Bool
+    let buses: [AssignmentBus]
+    let conductors: [AssignmentConductor]
+}
+
+struct TicketVerificationResponse: Decodable {
+    let ok: Bool
+    let amountNgwee: Int
+    let verifiedAt: Double
+    let code: String
+    let passenger: String
+    let fleetNumber: String
+    let todayNgwee: Int
+    let todayRides: Int
+    let fundingVerified: Bool?
+}
 
 struct LiveBus: Decodable, Identifiable {
     let id: String

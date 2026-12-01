@@ -178,27 +178,50 @@ struct HomeView: View {
                     Section { Label("Test environment. Balances and transactions may be simulated.", systemImage: "info.circle").font(.footnote) }
                 }
                 if model.role == .passenger {
-                    Section("Wallet") {
+                    Section(model.paymentCapability.canPayLiveFare ? "Wallet" : "Recorded balance") {
                         Text(kwacha(overview.balanceNgwee ?? 0)).font(.largeTitle.bold())
-                        Text("Top-ups and fare payments are not available in this iOS build.")
+                        if !model.paymentCapability.canPayLiveFare {
+                            Text(model.paymentCapability.message).font(.footnote).foregroundStyle(.secondary)
+                            Text("This recorded balance does not confirm live funding.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        NavigationLink("Scan or enter a bus number") { BusScanView() }
+                        if let pending = model.pendingFare {
+                            NavigationLink("Check unfinished fare for bus \(pending.fleetNumber)") {
+                                FarePaymentView(fleetNumber: pending.fleetNumber)
+                            }
+                        }
+                        if model.pendingFareRecoveryBlocked {
+                            Text(ClientError.pendingFareStorage.localizedDescription).font(.footnote)
+                        }
+                        Text("Wallet top-ups are not yet available in this iOS build.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     Section("Recent journeys") {
                         if overview.rides.isEmpty { Text("No journeys yet.").foregroundStyle(.secondary) }
                         ForEach(overview.rides) { ride in
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack { Text("Bus \(ride.fleetNumber)").font(.headline); Spacer(); Text(kwacha(ride.amountNgwee)).bold() }
-                                Text(ride.route).font(.subheadline)
-                                HStack { Text(ride.statusLabel); Spacer(); Text(ride.whenLabel) }.font(.caption).foregroundStyle(.secondary)
+                            NavigationLink {
+                                FareReceiptView(rideID: ride.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack { Text("Bus \(ride.fleetNumber)").font(.headline); Spacer(); Text(kwacha(ride.amountNgwee)).bold() }
+                                    Text(ride.route).font(.subheadline)
+                                    HStack { Text(ride.statusLabel); Spacer(); Text(ride.whenLabel) }.font(.caption).foregroundStyle(.secondary)
+                                }
+                                .padding(.vertical, 4)
                             }
-                            .padding(.vertical, 4)
                         }
                     }
                 } else {
                     if model.role == .conductor {
                         Section("Today") {
-                            LabeledContent("Verified fares", value: "\(overview.todayRides ?? 0)")
-                            LabeledContent("Fare total", value: kwacha(overview.todayNgwee ?? 0))
+                            LabeledContent("Recorded verifications", value: "\(overview.todayRides ?? 0)")
+                            LabeledContent("Recorded fare total", value: kwacha(overview.todayNgwee ?? 0))
+                            if !model.paymentCapability.canVerifyLiveTicket {
+                                Text("Historical totals do not confirm live funding or settled earnings.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                            NavigationLink("Verify a ticket") { VerifyTicketView() }
                         }
                         ShiftSection()
                     }
@@ -211,8 +234,15 @@ struct HomeView: View {
                             }
                         }
                     }
+                    if model.role == .operator {
+                        Section { NavigationLink("Manage bus assignments") { AssignmentsView() } }
+                    }
                     Section {
-                        Text("Fare verification, payouts, bus management and lost-and-found are not yet available in this iOS build.")
+                        if !model.paymentCapability.canVerifyLiveTicket {
+                            Text("Ticket verification: \(model.paymentCapability.message)")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Text("Payouts, new bus registration and lost-and-found are not yet available in this iOS build.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -284,7 +314,7 @@ struct BusScanView: View {
                     Label("Bus \(selected)", systemImage: "bus.fill").font(.title2.bold())
                     Text("Check this number against the bus card. Scanning selects a bus for review and never makes a payment.")
                     if model.role == .passenger {
-                        Text("Fare payment is not yet available in this iOS build.").font(.footnote).foregroundStyle(.secondary)
+                        NavigationLink("Look up bus and fare") { FarePaymentView(fleetNumber: selected) }
                     }
                     Button("Clear selection") { model.selectedBus = nil; number = "" }
                 }

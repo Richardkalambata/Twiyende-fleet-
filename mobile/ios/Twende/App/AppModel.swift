@@ -16,10 +16,14 @@ final class AppModel: ObservableObject {
     @Published var shift: ShiftResponse?
     @Published var locationStatus = "Location sharing is off."
     @Published var sharingLocation = false
+    @Published var pendingFare: FareIntent?
+    @Published var pendingFareRecoveryBlocked = false
     let configuration: AppConfiguration?
     let setupMessage: String?
     let api: APIClient?
     let fleetLocation = LocationService(allowsBackground: true)
+    let fareIntentStore = FareIntentStore()
+    var sessionRevision: Int { generation }
     private var locationSubscription: AnyCancellable?
     private var lastSentLocation: Date?
     private var uploadingLocation = false
@@ -102,6 +106,7 @@ final class AppModel: ObservableObject {
               AccountRole.available.contains(currentUser.role) else { throw ClientError.invalidResponse }
         user = currentUser
         smsStep = false
+        restorePendingFare(for: currentUser)
         UserDefaults.standard.set(currentUser.role.rawValue, forKey: "Twende.lastRole")
     }
 
@@ -180,6 +185,10 @@ final class AppModel: ObservableObject {
         shift = nil
         selectedBus = nil
         smsStep = false
+        // Keep an unfinished fare in Keychain for this same account. Signing
+        // out must not create a fresh payment request ID on the next sign-in.
+        pendingFare = nil
+        pendingFareRecoveryBlocked = false
     }
 
     func startShift() async {

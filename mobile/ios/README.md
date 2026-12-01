@@ -135,6 +135,18 @@ numbers and disables Xcode's automatic version/build renumbering.
 - Native wallet/ride and fleet overview screens backed by a versioned JSON API.
 - AVFoundation camera QR reader with permission handling and manual bus entry.
   A scanned bus is selected for review; scanning cannot execute a payment.
+- Native bus/fare lookup, own-account journey records, and an explicit fare
+  confirmation/request/receipt flow. Pending request IDs are saved in Keychain
+  before a POST and retained across errors, retries, navigation and sign-out.
+  **Real payments remain disabled by the server capability: a live provider and
+  trusted wallet funding/settlement are not implemented.** A receipt without
+  `fundingVerified: true` is shown as a historical record, never a boarding ticket.
+- Native operator bus assignments: load owned buses/conductors, confirm a change,
+  then call the ownership-checked assignment service. No assignment is changed
+  while loading a screen. Reassignments end the affected active shifts.
+- Native conductor ticket-code entry and explicit confirmation/request handling.
+  **Paid-ticket verification remains disabled until trusted live funding exists.**
+  The legacy service's recorded `verified` status is not proof of live payment.
 - Core Location and a native MapKit view. Conductor shift location submission
   uses the existing assigned-bus and active-shift server checks.
 - Native notification list plus UserNotifications permission/APNs registration
@@ -146,7 +158,9 @@ numbers and disables Xcode's automatic version/build renumbering.
 1. Confirm the production revision and deploy/review the matching native API in
    an isolated staging environment. Enable it deliberately with
    `TWENDE_NATIVE_API_ENABLED=1`. The new routes default to HTTP 503.
-2. Complete the native transaction, top-up, payout, registration/recovery,
+2. Implement the real payment provider, trusted funding/settlement and funded
+   ticket verification described in `../../docs/native-payment-readiness.md`.
+   Complete the native top-up, payout, registration/recovery,
    lost-and-found/support and account-deletion flows. The initial native UI is
    not yet at feature parity with the web applications. Existing production
    payment restrictions must not be bypassed to make a screen appear to work.
@@ -414,11 +428,22 @@ node --test tests/mobile-api-request.test.mjs
 python3 -m unittest discover -s mobile/ios/tests -p 'test_*.py' -v
 ```
 
-The new routes are `/api/mobile/v1/session`, `/api/mobile/v1/overview`, and
-`/api/mobile/v1/notifications`. Mutations require an explicit matching Origin
+The native routes include `/api/mobile/v1/session`, `/api/mobile/v1/overview`,
+`/api/mobile/v1/notifications`, `/api/mobile/v1/fares`,
+`/api/mobile/v1/assignments`, and `/api/mobile/v1/tickets/verify`.
+The fare-payment and ticket-verification POSTs currently return a deliberate
+`503 LIVE_PAYMENTS_NOT_CONFIGURED` after authentication; they never call the
+simulated provider or mutate a money ledger. Mutations require an explicit matching Origin
 and bounded JSON. Existing login rate limits, operator verification, role
 cookies and service-layer ownership checks remain authoritative. The new
 feature flag must be enabled only for a reviewed backend deployment.
+
+On macOS, the test command above also compiles the actual Swift models and
+exercises decimal fare parsing, live-capability gates, receipt funding checks,
+stable payment request identity/account scope and nullable assignment responses.
+That test skips on Linux because Apple's Swift SDK is required. Authenticated
+production journeys still need owner-supplied Rider, Operator (including normal
+SMS verification) and Conductor review accounts; no test credentials are embedded.
 
 ## Official references checked November 28, 2026
 

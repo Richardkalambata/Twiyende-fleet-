@@ -54,7 +54,9 @@ jobs:
           persist-credentials: false
 
       - name: Test signing and verification safeguards
-        run: python3 -m unittest discover -s mobile/ios/tests -p 'test_*.py' -v
+        run: |
+          python3 -m unittest discover -s mobile/ios/tests -p 'test_*.py' -v
+          python3 -m unittest discover -s tests -p 'test_native_business_probe.py' -v
 
       - name: Verify the current release source before signing
         run: python3 mobile/ios/scripts/check-source-baseline.py
@@ -68,7 +70,9 @@ jobs:
         run: python3 mobile/ios/scripts/check-ci-configuration.py
 
       - name: Verify the enabled native API and database health before signing
-        run: python3 mobile/ios/scripts/check-api-origin.py
+        run: |
+          python3 mobile/ios/scripts/check-api-origin.py
+          python3 scripts/check-native-business-api.py
 
       - name: Confirm Xcode and the device SDK
         run: |

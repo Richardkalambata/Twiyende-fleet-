@@ -134,8 +134,16 @@ final class APIClient {
         }
         if !permitted.isEmpty { request.setValue(permitted.map { "\($0.name)=\($0.value)" }.joined(separator: "; "), forHTTPHeaderField: "Cookie") }
         let generation = generations[role, default: 0]
-        let (data, response) = try await session.data(for: request)
+        let transportResult: (Data, URLResponse)
+        do { transportResult = try await session.data(for: request) }
+        catch {
+            // An old request can fail after sign-out or a new role session.
+            // Suppress that stale failure just as we suppress stale successes.
+            guard !Task.isCancelled, generation == generations[role, default: 0] else { throw CancellationError() }
+            throw error
+        }
         guard !Task.isCancelled, generation == generations[role, default: 0] else { throw CancellationError() }
+        let (data, response) = transportResult
         guard let http = response as? HTTPURLResponse,
               http.url.map({ AppConfiguration.originFor($0.absoluteString) == configuration.origin }) == true else { throw ClientError.invalidResponse }
         guard !(300...399).contains(http.statusCode) else { throw ClientError.redirected }
@@ -156,6 +164,7 @@ final class APIClient {
             let server = try? JSONDecoder().decode(ServerError.self, from: data)
             let message = server?.message ?? server?.error ?? "The request could not be completed. Try again."
             if http.statusCode == 403 { throw ClientError.forbidden(message) }
+            if let code = server?.code { throw ClientError.codedServer(code, message) }
             throw ClientError.server(message)
         }
         guard data.count <= 2_000_000 else { throw ClientError.invalidResponse }
