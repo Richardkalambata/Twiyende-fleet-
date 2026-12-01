@@ -11,6 +11,10 @@ name: Twende iOS TestFlight upload
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ios/2026-11-28-native-app]
+    paths:
+      - .github/workflows/twende-ios-upload-testflight.yml
 
 permissions:
   contents: read
