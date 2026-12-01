@@ -6,6 +6,7 @@ name: Twende iOS TestFlight upload
 # Requires secrets (set by Richard, never in chat):
 #   ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8_BASE64
 # Expected SHA-256 (verified locally 2026-12-01):
+# Trigger: upload run 2026-12-01
 #   Rider TwendeRider-1.0.0-1.ipa 9f10ac260600a4841e7a7bc38de7246dbc394afbd7415223c7279a5680e1f08d
 #   Fleet TwendeFleet-1.0.0-1.ipa 45b9864d9745acf2c054fc03115389f9d853fc79e9ee1cb510f73f226b2a4407
 
