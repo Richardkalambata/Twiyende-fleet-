@@ -1,6 +1,6 @@
 // Source defaults. Local.xcconfig is ignored by git.
 MARKETING_VERSION = 1.0.0
-CURRENT_PROJECT_VERSION = 1
+CURRENT_PROJECT_VERSION = 2
 // Signed exports override this with the exact checked-out Git commit.
 TWENDE_SOURCE_COMMIT = local-development
 IPHONEOS_DEPLOYMENT_TARGET = 17.0
