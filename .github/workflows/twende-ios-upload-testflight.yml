@@ -1,14 +1,8 @@
 name: Twende iOS TestFlight upload
 
-# Upload ONLY the already-verified signed IPAs from run 46703552339
-# (source 1c0d8a896f404e8a6a86967d8f4ef01288dd61f5, 1.0.0 build 1).
-# No rebuild, no re-sign, no App Store review submission — TestFlight only.
-# Requires secrets (set by Richard, never in chat):
-#   ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8_BASE64
-# Expected SHA-256 (verified locally 2026-12-01):
-# Trigger: upload run 2026-12-01
-#   Rider TwendeRider-1.0.0-1.ipa 9f10ac260600a4841e7a7bc38de7246dbc394afbd7415223c7279a5680e1f08d
-#   Fleet TwendeFleet-1.0.0-1.ipa 45b9864d9745acf2c054fc03115389f9d853fc79e9ee1cb510f73f226b2a4407
+# Upload the verified 1.0.0 build 2 IPAs to TestFlight.
+# Archive packaging still names these files and artifact folders with build 1.
+# The hashes below are from the signed build 2 verification reports.
 
 on:
   workflow_dispatch:
@@ -30,18 +24,18 @@ jobs:
       ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
     steps:
-      - name: Download verified IPA artifacts from run 46703552339
+      - name: Download verified IPA artifacts from run 47248280118
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download 46703552339 --repo Richardkalambata/Twiyende-fleet- -D ipa-download
+          gh run download 47248280118 --repo Richardkalambata/Twiyende-fleet- -D ipa-download
           find ipa-download -name '*.ipa' -print
       - name: Verify SHA-256 before upload (stop on mismatch)
         run: |
           set -euo pipefail
-          echo "9f10ac260600a4841e7a7bc38de7246dbc394afbd7415223c7279a5680e1f08d  ipa-download/TwendeRider-1.0.0-build1-signed-46703552339-1/export/TwendeRider-1.0.0-1.ipa" | shasum -a 256 -c -
-          echo "45b9864d9745acf2c054fc03115389f9d853fc79e9ee1cb510f73f226b2a4407  ipa-download/TwendeFleet-1.0.0-build1-signed-46703552339-1/export/TwendeFleet-1.0.0-1.ipa" | shasum -a 256 -c -
+          echo "bcd78be912518d69ca1f3aa57d733d3e5b14838e0b7885b620e120b0be8ead15  ipa-download/TwendeRider-1.0.0-build1-signed-47248280118-1/export/TwendeRider-1.0.0-1.ipa" | shasum -a 256 -c -
+          echo "8a5ba9cde1eeaaef4797cae9175be0da0d4ed5ed3006ce19a11ae585709993b9  ipa-download/TwendeFleet-1.0.0-build1-signed-47248280118-1/export/TwendeFleet-1.0.0-1.ipa" | shasum -a 256 -c -
       - name: Install App Store Connect API key
         env:
           ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
@@ -52,7 +46,7 @@ jobs:
           chmod 600 ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
       - name: Upload Rider IPA to TestFlight
         run: |
-          xcrun altool --upload-app -f ipa-download/TwendeRider-1.0.0-build1-signed-46703552339-1/export/TwendeRider-1.0.0-1.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          xcrun altool --upload-app -f ipa-download/TwendeRider-1.0.0-build1-signed-47248280118-1/export/TwendeRider-1.0.0-1.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
       - name: Upload Fleet IPA to TestFlight
         run: |
-          xcrun altool --upload-app -f ipa-download/TwendeFleet-1.0.0-build1-signed-46703552339-1/export/TwendeFleet-1.0.0-1.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          xcrun altool --upload-app -f ipa-download/TwendeFleet-1.0.0-build1-signed-47248280118-1/export/TwendeFleet-1.0.0-1.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
