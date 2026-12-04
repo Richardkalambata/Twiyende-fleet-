@@ -20,7 +20,7 @@ struct TwendeApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
-                .tint(Color(red: 0.12, green: 0.33, blue: 0.95))
+                .tint(TwendeTheme.blue)
         }
     }
 }
@@ -64,6 +64,23 @@ struct RootView: View {
     }
 }
 
+enum TwendeTheme {
+    static let navy = Color(red: 11.0 / 255, green: 27.0 / 255, blue: 59.0 / 255)
+    static let blue = Color(red: 31.0 / 255, green: 91.0 / 255, blue: 1)
+    static let canvas = Color(red: 244.0 / 255, green: 246.0 / 255, blue: 251.0 / 255)
+}
+
+extension View {
+    func twendePage() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .background(TwendeTheme.canvas.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.white, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+}
+
 struct LoginView: View {
     @EnvironmentObject private var model: AppModel
     @State private var phone = ""
@@ -71,9 +88,9 @@ struct LoginView: View {
     @State private var code = ""
     @State private var showPIN = false
 
-    private let navy = Color(red: 11.0 / 255, green: 27.0 / 255, blue: 59.0 / 255)
-    private let blue = Color(red: 31.0 / 255, green: 91.0 / 255, blue: 1)
-    private let background = Color(red: 244.0 / 255, green: 246.0 / 255, blue: 251.0 / 255)
+    private let navy = TwendeTheme.navy
+    private let blue = TwendeTheme.blue
+    private let background = TwendeTheme.canvas
     private let border = Color(red: 213.0 / 255, green: 221.0 / 255, blue: 234.0 / 255)
     private var isFleet: Bool { AccountRole.available.count > 1 }
 
@@ -186,7 +203,7 @@ struct LoginView: View {
         .foregroundStyle(navy)
         .tint(blue)
         .background(background.ignoresSafeArea())
-        .environment(\.colorScheme, .light)
+        .preferredColorScheme(.light)
     }
 
     private var hero: some View {
@@ -251,20 +268,88 @@ private extension Character {
 
 struct MainTabs: View {
     @EnvironmentObject private var model: AppModel
+
     var body: some View {
         TabView {
             NavigationStack { HomeView() }
-                .tabItem { Label("Home", systemImage: "house.fill") }
-            NavigationStack { BusScanView() }
-                .tabItem { Label("Bus card", systemImage: "qrcode.viewfinder") }
+                .tabItem {
+                    if model.role == .conductor {
+                        Label("Verify", systemImage: "checkmark.shield")
+                    } else {
+                        Label("Home", systemImage: "house")
+                    }
+                }
             if model.role != .conductor {
                 NavigationStack { LiveMapView() }
-                    .tabItem { Label("Map", systemImage: "map.fill") }
+                    .tabItem { Label("Map", systemImage: "map") }
             }
-            NavigationStack { NoticesView() }
-                .tabItem { Label("Updates", systemImage: "bell.fill") }
+            if model.role == .passenger {
+                NavigationStack { RiderHistoryView() }
+                    .tabItem { Label("Rides", systemImage: "ticket") }
+            } else if model.role == .operator {
+                NavigationStack { AssignmentsView() }
+                    .tabItem { Label("Assignments", systemImage: "bus") }
+            } else {
+                NavigationStack { BusScanView() }
+                    .tabItem { Label("Bus card", systemImage: "qrcode.viewfinder") }
+            }
             NavigationStack { SettingsView() }
-                .tabItem { Label("Account", systemImage: "person.crop.circle") }
+                .tabItem { Label("Profile", systemImage: "person.crop.circle") }
+            NavigationStack { NoticesView() }
+                .tabItem { Label("Alerts", systemImage: "bell") }
+        }
+        .tint(TwendeTheme.blue)
+        .preferredColorScheme(.light)
+    }
+}
+
+struct RiderHistoryView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        List {
+            if let overview = model.overview {
+                RideRows(rides: overview.rides)
+            } else {
+                ProgressView("Loading rides…")
+            }
+        }
+        .navigationTitle("Rides")
+        .twendePage()
+        .refreshable { await model.reload() }
+    }
+}
+
+struct RideRows: View {
+    let rides: [Ride]
+
+    var body: some View {
+        if rides.isEmpty {
+            Text("No rides yet.").foregroundStyle(.secondary)
+        }
+        ForEach(rides) { ride in
+            NavigationLink {
+                FareReceiptView(rideID: ride.id)
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    Text(ride.fleetNumber)
+                        .font(.caption.bold())
+                        .foregroundStyle(TwendeTheme.blue)
+                        .padding(9)
+                        .background(TwendeTheme.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityLabel("Bus \(ride.fleetNumber)")
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(ride.route).font(.headline)
+                        Text(ride.whenLabel).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 5) {
+                        Text(kwacha(ride.amountNgwee)).font(.subheadline.bold()).monospacedDigit()
+                        Text(ride.statusLabel).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 5)
+            }
         }
     }
 }
@@ -275,8 +360,16 @@ struct HomeView: View {
         List {
             if let user = model.user {
                 Section {
-                    Text("Hello, \(user.shortName)").font(.title2.bold())
-                    Text(user.role.label).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(user.role == .passenger ? "Hello," : user.shortName)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text(user.role == .passenger ? user.shortName :
+                                (user.role == .operator ? "Your fleet, at a glance." : "Verify a fare"))
+                            .font(.largeTitle.bold())
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    .padding(.vertical, 5)
                 }
             }
             if let overview = model.overview {
@@ -284,14 +377,43 @@ struct HomeView: View {
                     Section { Label("Test environment. Balances and transactions may be simulated.", systemImage: "info.circle").font(.footnote) }
                 }
                 if model.role == .passenger {
-                    Section(model.paymentCapability.canPayLiveFare ? "Wallet" : "Recorded balance") {
-                        Text(kwacha(overview.balanceNgwee ?? 0)).font(.largeTitle.bold())
+                    Section {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(model.paymentCapability.canPayLiveFare ? "Available balance" : "Recorded balance")
+                                .font(.subheadline.weight(.semibold))
+                            Text(kwacha(overview.balanceNgwee ?? 0))
+                                .font(.largeTitle.bold()).monospacedDigit()
+                            Text("Twende wallet · ZMW").font(.caption)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            LinearGradient(colors: [TwendeTheme.navy, TwendeTheme.blue],
+                                           startPoint: .bottomLeading, endPoint: .topTrailing),
+                            in: RoundedRectangle(cornerRadius: 18)
+                        )
                         if !model.paymentCapability.canPayLiveFare {
                             Text(model.paymentCapability.message).font(.footnote).foregroundStyle(.secondary)
                             Text("This recorded balance does not confirm live funding.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
-                        NavigationLink("Scan or enter a bus number") { BusScanView() }
+                        NavigationLink {
+                            BusScanView()
+                        } label: {
+                            Label("Pay a fare", systemImage: "arrow.right")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .background(TwendeTheme.blue, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        NavigationLink {
+                            LiveMapView()
+                        } label: {
+                            Label("Live buses", systemImage: "map")
+                                .font(.headline)
+                                .foregroundStyle(TwendeTheme.navy)
+                        }
                         if let pending = model.pendingFare {
                             NavigationLink("Check unfinished fare for bus \(pending.fleetNumber)") {
                                 FarePaymentView(fleetNumber: pending.fleetNumber)
@@ -303,22 +425,28 @@ struct HomeView: View {
                         Text("Wallet top-ups are not yet available in this iOS build.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Section("Recent journeys") {
-                        if overview.rides.isEmpty { Text("No journeys yet.").foregroundStyle(.secondary) }
-                        ForEach(overview.rides) { ride in
-                            NavigationLink {
-                                FareReceiptView(rideID: ride.id)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack { Text("Bus \(ride.fleetNumber)").font(.headline); Spacer(); Text(kwacha(ride.amountNgwee)).bold() }
-                                    Text(ride.route).font(.subheadline)
-                                    HStack { Text(ride.statusLabel); Spacer(); Text(ride.whenLabel) }.font(.caption).foregroundStyle(.secondary)
-                                }
-                                .padding(.vertical, 4)
-                            }
+                    Section("Recent rides") {
+                        RideRows(rides: Array(overview.rides.prefix(3)))
+                        if !overview.rides.isEmpty {
+                            NavigationLink("See all rides") { RiderHistoryView() }
                         }
                     }
                 } else {
+                    if model.role == .operator {
+                        Section("Fleet overview") {
+                            LabeledContent {
+                                Text(overview.buses.count, format: .number)
+                                    .font(.title2.bold().monospacedDigit())
+                            } label: {
+                                Label("Buses in your fleet", systemImage: "bus")
+                            }
+                            NavigationLink {
+                                LiveMapView()
+                            } label: {
+                                Label("Live fleet map", systemImage: "map")
+                            }
+                        }
+                    }
                     if model.role == .conductor {
                         Section("Today") {
                             LabeledContent("Recorded verifications", value: "\(overview.todayRides ?? 0)")
@@ -357,6 +485,7 @@ struct HomeView: View {
             }
         }
         .navigationTitle(AppConfiguration.appName)
+        .twendePage()
         .refreshable { await model.reload() }
         .toolbar { Button { Task { await model.reload() } } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Refresh account") }
     }
@@ -427,6 +556,7 @@ struct BusScanView: View {
             }
         }
         .navigationTitle("Bus card")
+        .twendePage()
         .sheet(isPresented: $showingScanner) {
             QRScanner(onScan: { value in
                 guard let configuration = model.configuration, let scanned = BusCode.parse(value, configuration: configuration) else {
@@ -462,7 +592,8 @@ struct NoticesView: View {
                 .padding(.vertical, 5)
             }
         }
-        .navigationTitle("Updates")
+        .navigationTitle("Alerts")
+        .twendePage()
         .task { await model.refreshNotices() }
         .refreshable { await model.refreshNotices() }
     }
@@ -502,7 +633,8 @@ struct SettingsView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Account")
+        .navigationTitle("Profile")
+        .twendePage()
         .task { await notifications.refreshAuthorization() }
     }
 }

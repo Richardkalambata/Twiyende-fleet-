@@ -91,6 +91,7 @@ struct FarePaymentView: View {
             }
         }
         .navigationTitle("Review fare")
+        .twendePage()
         .navigationBarTitleDisplayMode(.inline)
         .task(id: fleetNumber) { await load() }
         .confirmationDialog("Confirm this fare", isPresented: $confirming, titleVisibility: .visible) {
@@ -164,6 +165,7 @@ struct FareReceiptView: View {
             Section { Button("Refresh record") { Task { await load() } }.disabled(loading) }
         }
         .navigationTitle("Journey record")
+        .twendePage()
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
@@ -237,6 +239,7 @@ struct AssignmentsView: View {
             if let message { Section { Text(message).font(.footnote) } }
         }
         .navigationTitle("Bus assignments")
+        .twendePage()
         .task { await load() }
         .refreshable { await load() }
         .toolbar { Button("Refresh") { Task { await load() } }.disabled(loading || model.busy) }
@@ -300,6 +303,7 @@ struct AssignmentEditor: View {
             if let message { Section { Text(message).font(.footnote) } }
         }
         .navigationTitle("Assign conductor")
+        .twendePage()
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Save this assignment?", isPresented: $confirming, titleVisibility: .visible) {
             Button(selected.isEmpty ? "Remove assignment" : "Assign \(selectedConductor?.shortName ?? "conductor")") {
@@ -369,6 +373,7 @@ struct VerifyTicketView: View {
             Section { Button("Refresh account and shift") { Task { await model.reload() } }.disabled(model.busy) }
         }
         .navigationTitle("Verify ticket")
+        .twendePage()
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Verify this ticket?", isPresented: $confirming, titleVisibility: .visible) {
             Button("Verify \(confirmedCode ?? "")") { Task { await verify() } }

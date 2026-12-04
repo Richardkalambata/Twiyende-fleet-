@@ -23,7 +23,7 @@ struct LiveMapView: View {
                         }
                         .padding(8)
                         .foregroundStyle(.white)
-                        .background(bus.stale ? Color.gray : (bus.ownFleet == true ? Color.indigo : Color.blue), in: RoundedRectangle(cornerRadius: 10))
+                        .background(bus.stale ? Color.gray : (bus.ownFleet == true ? TwendeTheme.navy : TwendeTheme.blue), in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityLabel("Bus \(bus.fleet), \(bus.stale ? "location out of date" : "location available")")
                     }
                 }
@@ -44,10 +44,11 @@ struct LiveMapView: View {
                 Text(location.status).font(.caption).foregroundStyle(.secondary)
             }
             .padding()
-            .background(.regularMaterial)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white)
         }
         .navigationTitle("Bus map")
-        .navigationBarTitleDisplayMode(.inline)
+        .twendePage()
         .task {
             while !Task.isCancelled {
                 await refresh()
