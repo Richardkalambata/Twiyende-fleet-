@@ -356,6 +356,9 @@ struct RideRows: View {
 
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var openedWebsite = false
+    @State private var showAddFunds = false
     var body: some View {
         List {
             if let user = model.user {
@@ -384,6 +387,17 @@ struct HomeView: View {
                             Text(kwacha(overview.balanceNgwee ?? 0))
                                 .font(.largeTitle.bold()).monospacedDigit()
                             Text("Twende wallet · ZMW").font(.caption)
+                            Button {
+                                showAddFunds = true
+                            } label: {
+                                Label("Add funds", systemImage: "plus")
+                                    .font(.subheadline.bold())
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
+                                    .foregroundStyle(TwendeTheme.navy)
+                                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
                         }
                         .foregroundStyle(.white)
                         .padding(18)
@@ -422,8 +436,11 @@ struct HomeView: View {
                         if model.pendingFareRecoveryBlocked {
                             Text(ClientError.pendingFareStorage.localizedDescription).font(.footnote)
                         }
-                        Text("Wallet top-ups are not yet available in this iOS build.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Section("Wallet and support") {
+                        websiteLink("Transaction history", icon: "list.bullet.rectangle", path: "wallet")
+                        websiteLink("Lost and found", icon: "mappin.circle", path: "lost")
+                        websiteLink("Help", icon: "questionmark.circle", path: "help")
                     }
                     Section("Recent rides") {
                         RideRows(rides: Array(overview.rides.prefix(3)))
@@ -476,8 +493,18 @@ struct HomeView: View {
                             Text("Ticket verification: \(model.paymentCapability.message)")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
-                        Text("Payouts, new bus registration and lost-and-found are not yet available in this iOS build.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Section("Fleet tools") {
+                        if model.role == .operator {
+                            websiteLink("Manage buses", icon: "bus", path: "business/desk/buses")
+                            websiteLink("Fare reports", icon: "chart.bar", path: "business/desk/fares")
+                            websiteLink("Payouts", icon: "banknote", path: "business/desk/payouts")
+                            websiteLink("Lost and found", icon: "mappin.circle", path: "business/desk/lost")
+                        } else {
+                            websiteLink("Trips", icon: "ticket", path: "business/drive/trips")
+                            websiteLink("Earnings", icon: "banknote", path: "business/drive/earnings")
+                            websiteLink("Lost and found", icon: "mappin.circle", path: "business/drive/lost")
+                        }
                     }
                 }
             } else {
@@ -488,6 +515,52 @@ struct HomeView: View {
         .twendePage()
         .refreshable { await model.reload() }
         .toolbar { Button { Task { await model.reload() } } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Refresh account") }
+        .sheet(isPresented: $showAddFunds) {
+            NavigationStack {
+                List {
+                    Section {
+                        Label("Demo top-up", systemImage: "info.circle").font(.headline)
+                        Text("Twende’s website lets you try a simulated deposit. Real mobile money deposits are currently unavailable.")
+                        websiteLink("Open demo top-up", icon: "plus.circle", path: "topup")
+                    } footer: {
+                        Text("Sign in on the website if prompted. Your recorded balance refreshes when you return.")
+                    }
+                }
+                .navigationTitle("Add funds")
+                .twendePage()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { showAddFunds = false }
+                    }
+                }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, openedWebsite else { return }
+            openedWebsite = false
+            showAddFunds = false
+            Task { await model.reload() }
+        }
+    }
+
+    private func websiteLink(_ title: String, icon: String, path: String) -> some View {
+        Button {
+            guard let baseURL = model.configuration?.baseURL else { return }
+            openedWebsite = true
+            let url = path.split(separator: "/").reduce(baseURL) { url, component in
+                url.appendingPathComponent(String(component))
+            }
+            UIApplication.shared.open(url)
+        } label: {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityHint("Opens the Twende website")
     }
 }
 
