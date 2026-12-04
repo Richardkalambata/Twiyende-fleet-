@@ -69,72 +69,178 @@ struct LoginView: View {
     @State private var phone = ""
     @State private var pin = ""
     @State private var code = ""
+    @State private var showPIN = false
+
+    private let navy = Color(red: 11.0 / 255, green: 27.0 / 255, blue: 59.0 / 255)
+    private let blue = Color(red: 31.0 / 255, green: 91.0 / 255, blue: 1)
+    private let background = Color(red: 244.0 / 255, green: 246.0 / 255, blue: 251.0 / 255)
+    private let border = Color(red: 213.0 / 255, green: 221.0 / 255, blue: 234.0 / 255)
+    private var isFleet: Bool { AccountRole.available.count > 1 }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Image(systemName: "bus.fill").font(.system(size: 42)).foregroundStyle(.blue)
-                        Text(AppConfiguration.appName).font(.largeTitle.bold())
-                        Text(model.smsStep ? "Verify your operator account." : "Sign in to your Twende account.")
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 14)
-                }
-                if AccountRole.available.count > 1 {
-                    Section("Account") {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                hero
+                VStack(alignment: .leading, spacing: 16) {
+                    if isFleet {
                         Picker("Sign in as", selection: $model.role) {
                             ForEach(AccountRole.available) { role in Text(role.label).tag(role) }
                         }
                         .pickerStyle(.segmented)
                         .disabled(model.busy || model.smsStep)
-                        .onChange(of: model.role) { _, _ in model.roleChanged(); pin = ""; code = "" }
+                        .onChange(of: model.role) { _, _ in
+                            model.roleChanged()
+                            pin = ""
+                            code = ""
+                            showPIN = false
+                        }
                     }
-                }
-                Section(model.smsStep ? "Text message verification" : "Your details") {
+
                     if model.smsStep {
                         Text("Enter the six-digit code sent to your registered phone number.")
-                        TextField("Verification code", text: $code)
-                            .keyboardType(.numberPad)
-                            .textContentType(.oneTimeCode)
-                            .onChange(of: code) { _, value in code = String(value.filter(\.isASCIIWholeNumber).prefix(6)) }
+                        field("Verification code") {
+                            TextField("Six-digit code", text: $code)
+                                .keyboardType(.numberPad)
+                                .textContentType(.oneTimeCode)
+                                .onChange(of: code) { _, value in
+                                    code = String(value.filter(\.isASCIIWholeNumber).prefix(6))
+                                }
+                        }
                     } else {
-                        TextField("Phone number", text: $phone)
-                            .keyboardType(.phonePad)
-                            .textContentType(.telephoneNumber)
-                        SecureField("Six-digit PIN", text: $pin)
-                            .keyboardType(.numberPad)
-                            .textContentType(.password)
-                            .onChange(of: pin) { _, value in pin = String(value.filter(\.isASCIIWholeNumber).prefix(6)) }
+                        field("Phone number") {
+                            TextField("e.g. 097 123 4567", text: $phone)
+                                .keyboardType(.phonePad)
+                                .textContentType(.telephoneNumber)
+                                .accessibilityLabel("Phone number")
+                        }
+                        field("Six-digit PIN") {
+                            HStack {
+                                Group {
+                                    if showPIN {
+                                        TextField("Enter your PIN", text: $pin)
+                                    } else {
+                                        SecureField("Enter your PIN", text: $pin)
+                                    }
+                                }
+                                .keyboardType(.numberPad)
+                                .textContentType(.password)
+                                .accessibilityLabel("Six-digit PIN")
+                                .onChange(of: pin) { _, value in
+                                    pin = String(value.filter(\.isASCIIWholeNumber).prefix(6))
+                                }
+                                Button {
+                                    showPIN.toggle()
+                                } label: {
+                                    Image(systemName: showPIN ? "eye.slash" : "eye")
+                                        .frame(minWidth: 44, minHeight: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(showPIN ? "Hide PIN" : "Show PIN")
+                            }
+                        }
+                        if !isFleet {
+                            Link("Forgot PIN?", destination: websiteURL(path: "login?forgot=1"))
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
                     }
+
                     Button {
                         Task {
                             await model.login(phone: phone, pin: pin, code: code)
                             pin = ""
                             code = ""
+                            showPIN = false
                         }
                     } label: {
-                        HStack {
-                            Spacer()
-                            if model.busy { ProgressView() } else { Text(model.smsStep ? "Verify and sign in" : "Sign in").bold() }
-                            Spacer()
+                        Group {
+                            if model.busy {
+                                ProgressView().tint(.white)
+                                    .accessibilityLabel("Signing in")
+                            } else {
+                                Text(model.smsStep ? "Verify and sign in" : "Log in").bold()
+                            }
                         }
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .foregroundStyle(.white)
+                        .background(blue, in: RoundedRectangle(cornerRadius: 14))
                     }
+                    .buttonStyle(.plain)
                     .disabled(model.busy)
+
                     if model.smsStep {
                         Button("Restart sign-in") { model.restartLogin(); code = "" }
                             .disabled(model.busy)
+                    } else if !isFleet {
+                        Link("Create a rider account", destination: websiteURL(path: "signup"))
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: .infinity)
                     }
                 }
-                Section {
-                    Text("Use an existing Twende account. Account registration and account deletion are not yet available in this iOS development build.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Text("Built by ModernMindset Technologies").font(.footnote).foregroundStyle(.secondary)
-                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
             }
-            .navigationTitle("Welcome")
-            .navigationBarTitleDisplayMode(.inline)
+            .frame(maxWidth: 540)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .foregroundStyle(navy)
+        .tint(blue)
+        .background(background.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image("SignInWordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 116)
+                    .accessibilityLabel("Twende")
+                if isFleet { Text("Fleet").font(.headline) }
+            }
+            Spacer(minLength: 28)
+            Text(model.smsStep ? "Verify your account" : (isFleet ? "\(model.role.label) sign in" : "Welcome back."))
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text(isFleet ? "Manage your fleet with Twende." : "Your next ride starts here.")
+                .foregroundStyle(.white.opacity(0.88))
+        }
+        .foregroundStyle(.white)
+        .padding(24)
+        .frame(maxWidth: .infinity, minHeight: 226, alignment: .leading)
+        .background {
+            GeometryReader { geometry in
+                Image("SignInHero")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .overlay {
+                        LinearGradient(colors: [navy.opacity(0.88), navy.opacity(0.56)],
+                                       startPoint: .bottomLeading, endPoint: .topTrailing)
+                    }
+                    .clipped()
+                    .accessibilityHidden(true)
+            }
+            .background(navy)
+        }
+    }
+
+    private func websiteURL(path: String) -> URL {
+        URL(string: "https://twende-fleet-refresh.vercel.app/\(path)")!
+    }
+
+    private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(label).font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+            content()
+                .padding(.horizontal, 14)
+                .frame(minHeight: 52)
+                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12).strokeBorder(border)
+                        .allowsHitTesting(false)
+                }
         }
     }
 }
