@@ -70,6 +70,55 @@ enum TwendeTheme {
     static let canvas = Color(red: 244.0 / 255, green: 246.0 / 255, blue: 251.0 / 255)
 }
 
+enum TwendeBadgeTone {
+    case blue, green, amber, neutral
+
+    private var palette: (foreground: UInt32, background: UInt32) {
+        switch self {
+        case .blue: return (0x1F5BFF, 0xE7EEFF)
+        case .green: return (0x0E7A45, 0xE8F8EF)
+        case .amber: return (0x9A5B00, 0xFFF6E8)
+        case .neutral: return (0x3E4A63, 0xF4F6FB)
+        }
+    }
+
+    var foreground: Color { color(palette.foreground) }
+    var background: Color { color(palette.background) }
+
+    init(rideStatus: String) {
+        switch rideStatus {
+        case "verified": self = .green
+        case "void": self = .neutral
+        default: self = .amber
+        }
+    }
+
+    private func color(_ rgb: UInt32) -> Color {
+        Color(red: Double((rgb >> 16) & 255) / 255,
+              green: Double((rgb >> 8) & 255) / 255,
+              blue: Double(rgb & 255) / 255)
+    }
+}
+
+struct TwendeBadge: View {
+    let title: String
+    let tone: TwendeBadgeTone
+
+    init(_ title: String, tone: TwendeBadgeTone) {
+        self.title = title
+        self.tone = tone
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.caption2.bold())
+            .foregroundStyle(tone.foreground)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(tone.background, in: Capsule())
+    }
+}
+
 extension View {
     func twendePage() -> some View {
         self
@@ -334,19 +383,17 @@ struct RideRows: View {
                 HStack(alignment: .top, spacing: 12) {
                     Text(ride.fleetNumber)
                         .font(.caption.bold())
-                        .foregroundStyle(TwendeTheme.blue)
+                        .foregroundStyle(TwendeBadgeTone.blue.foreground)
                         .padding(9)
-                        .background(TwendeTheme.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                        .background(TwendeBadgeTone.blue.background, in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityLabel("Bus \(ride.fleetNumber)")
                     VStack(alignment: .leading, spacing: 5) {
                         Text(ride.route).font(.headline)
                         Text(ride.whenLabel).font(.caption).foregroundStyle(.secondary)
+                        TwendeBadge(ride.statusLabel, tone: .init(rideStatus: ride.status))
                     }
                     Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 5) {
-                        Text(kwacha(ride.amountNgwee)).font(.subheadline.bold()).monospacedDigit()
-                        Text(ride.statusLabel).font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text(kwacha(ride.amountNgwee)).font(.subheadline.bold()).monospacedDigit()
                 }
                 .padding(.vertical, 5)
             }
@@ -377,7 +424,12 @@ struct HomeView: View {
             }
             if let overview = model.overview {
                 if overview.paymentMode == "simulated" {
-                    Section { Label("Test environment. Balances and transactions may be simulated.", systemImage: "info.circle").font(.footnote) }
+                    Section {
+                        Label("Test environment. Balances and transactions may be simulated.", systemImage: "info.circle")
+                            .font(.footnote)
+                            .foregroundStyle(TwendeBadgeTone.amber.foreground)
+                            .listRowBackground(TwendeBadgeTone.amber.background)
+                    }
                 }
                 if model.role == .passenger {
                     Section {
@@ -569,7 +621,7 @@ struct ShiftSection: View {
     var body: some View {
         Section("Shift and location") {
             if model.shift?.sharing == true {
-                Label("Shift active · Bus \(model.shift?.fleet ?? "")", systemImage: "checkmark.circle.fill")
+                TwendeBadge("Shift active · Bus \(model.shift?.fleet ?? "")", tone: .green)
                 Text(model.locationStatus).font(.footnote).foregroundStyle(.secondary)
                 NativeLocationStatus(service: model.fleetLocation)
                 if !model.sharingLocation {
@@ -655,7 +707,7 @@ struct NoticesView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(notice.title).font(.headline)
-                        if notice.unread == true { Circle().fill(.blue).frame(width: 8, height: 8).accessibilityLabel("Unread") }
+                        if notice.unread == true { TwendeBadge("Unread", tone: .blue) }
                     }
                     Text(notice.body).font(.subheadline)
                     if notice.unread == true {

@@ -187,7 +187,9 @@ struct FareReceiptDetails: View {
             LabeledContent("Bus", value: response.receipt.fleetNumber)
             LabeledContent("Route", value: response.receipt.route ?? "Not specified")
             LabeledContent("Amount", value: kwacha(response.receipt.amountNgwee))
-            LabeledContent("Recorded status", value: response.receipt.statusLabel)
+            LabeledContent("Recorded status") {
+                TwendeBadge(response.receipt.statusLabel, tone: .init(rideStatus: response.receipt.status))
+            }
             LabeledContent("Created", value: Date(timeIntervalSince1970: response.receipt.createdAt / 1000).formatted(date: .abbreviated, time: .shortened))
             if response.receipt.canPresentBoardingCode(payment: response.payment) {
                 Text(response.receipt.code).font(.largeTitle.monospaced().bold())
@@ -224,7 +226,7 @@ struct AssignmentsView: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text("Bus \(bus.fleetNumber)").font(.headline)
                                 if let route = bus.route { Text(route).font(.subheadline) }
-                                Text(bus.conductorName ?? "No conductor assigned").font(.footnote).foregroundStyle(.secondary)
+                                TwendeBadge(bus.conductorName ?? "Unassigned", tone: bus.conductorName == nil ? .neutral : .green)
                             }
                         }
                         .disabled(model.busy)
@@ -338,7 +340,7 @@ struct VerifyTicketView: View {
             Section("Assigned shift") {
                 if model.shift?.sharing == true {
                     LabeledContent("Bus", value: model.shift?.fleet ?? "Not specified")
-                    Text("Your shift is active.")
+                    TwendeBadge("Shift active", tone: .green)
                 } else {
                     Text("Start a shift from Home before verifying a rider's ticket.")
                 }
@@ -349,7 +351,7 @@ struct VerifyTicketView: View {
                     .onChange(of: code) { _, _ in result = nil }
                     .disabled(model.busy)
                 if !model.paymentCapability.canVerifyLiveTicket {
-                    Label("Ticket verification unavailable", systemImage: "info.circle")
+                    TwendeBadge("Ticket verification unavailable", tone: .amber)
                     Text(model.paymentCapability.message).font(.footnote).foregroundStyle(.secondary)
                     Text("A saved code does not confirm a live payment. Only tickets with verified funding can be accepted.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -363,7 +365,7 @@ struct VerifyTicketView: View {
             }
             if let result {
                 Section("Verified ticket") {
-                    Label("Payment funding verified", systemImage: "checkmark.circle.fill")
+                    TwendeBadge("Payment funding verified", tone: .green)
                     LabeledContent("Rider", value: result.passenger)
                     LabeledContent("Bus", value: result.fleetNumber)
                     LabeledContent("Fare", value: kwacha(result.amountNgwee))

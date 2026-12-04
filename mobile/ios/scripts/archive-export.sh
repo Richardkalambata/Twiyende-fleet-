@@ -38,8 +38,8 @@ if origin != origin.strip() or any(c.isspace() for c in origin) or u.scheme!='ht
     raise SystemExit('TWENDE_API_ORIGIN must be the verified HTTPS origin, without path, credentials, query or fragment.')
 PY
 sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
-if [[ "${sdk_version%%.*}" -lt 26 ]]; then
-  echo 'Select Xcode 26 or later with an iOS 26 or later SDK.' >&2
+if [[ "${sdk_version%%.*}" -lt 27 ]]; then
+  echo 'Select Xcode 27 or later with an iOS 27 or later SDK.' >&2
   exit 2
 fi
 python3 "$ios_root/scripts/generate-project.py"
@@ -85,10 +85,29 @@ PY
     echo "Expected exactly one exported IPA for $scheme." >&2
     exit 3
   fi
-  verified_ipa="$output/export/$scheme-1.0.0-1.ipa"
+  verified_ipa="$output/export/$scheme-1.0.0-$build_number.ipa"
   if [[ "${ipa_files[0]}" != "$verified_ipa" ]]; then
     mv "${ipa_files[0]}" "$verified_ipa"
   fi
+  python3 - "$verified_ipa" <<'PY'
+import plistlib
+import re
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as ipa:
+    app_plists = [name for name in ipa.namelist()
+                  if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', name)]
+    if len(app_plists) != 1:
+        raise SystemExit("Expected one app Info.plist in the signed IPA.")
+    info = plistlib.loads(ipa.read(app_plists[0]))
+
+sdk = info.get("DTSDKName", "")
+match = re.fullmatch(r"iphoneos(\d+)(?:\.\d+)*", sdk)
+if not match or int(match.group(1)) < 27:
+    raise SystemExit(f"Signed app must use the iOS 27 SDK or later; found {sdk!r}.")
+print(f"Verified IPA SDK: {info['CFBundleIdentifier']} {sdk}")
+PY
   verification_options=(--expected-api-origin "$TWENDE_API_ORIGIN" --source-commit "$source_commit")
   if [[ -n "$profile_uuid" ]]; then
     verification_options+=(--expected-profile-uuid "$profile_uuid")
@@ -110,4 +129,7 @@ PY
     --expected-team "$TWENDE_TEAM_ID" "${verification_options[@]}" \
     --output "$output/verified-build.json"
 done
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  printf 'build_number=%s\n' "$build_number" >> "$GITHUB_OUTPUT"
+fi
 echo 'Local exports and verification reports are under mobile/ios/build/distribution. Nothing was uploaded.'

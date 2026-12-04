@@ -23,15 +23,14 @@ jobs:
   signed-ipa:
     name: Sign and verify Rider and Fleet
     outputs:
+      build_number: ${{ steps.archive.outputs.build_number }}
       rider_artifact_url: ${{ steps.rider-artifact.outputs.artifact-url }}
       fleet_artifact_url: ${{ steps.fleet-artifact.outputs.artifact-url }}
     if: >-
       github.repository == 'Richardkalambata/Twiyende-fleet-' &&
       github.ref == 'refs/heads/ios/2026-11-28-native-app' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    # Standard Intel runner: the ARM pool failed to allocate a runner on Dec 1.
-    # Xcode and the actual SDK are still checked before signing.
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 35
     defaults:
       run:
@@ -90,15 +89,16 @@ jobs:
         run: python3 mobile/ios/scripts/install-ci-signing.py
 
       - name: Archive, export locally, and verify both signed IPAs
+        id: archive
         run: bash mobile/ios/scripts/archive-export.sh
 
       - name: Save verified Rider IPA and metadata
         id: rider-artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: TwendeRider-1.0.0-build1-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          name: TwendeRider-1.0.0-build${{ steps.archive.outputs.build_number }}-signed-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            mobile/ios/build/distribution/TwendeRider/export/TwendeRider-1.0.0-1.ipa
+            mobile/ios/build/distribution/TwendeRider/export/TwendeRider-1.0.0-${{ steps.archive.outputs.build_number }}.ipa
             mobile/ios/build/distribution/TwendeRider/verified-build.json
           if-no-files-found: error
           retention-days: 30
@@ -108,9 +108,9 @@ jobs:
         id: fleet-artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: TwendeFleet-1.0.0-build1-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          name: TwendeFleet-1.0.0-build${{ steps.archive.outputs.build_number }}-signed-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            mobile/ios/build/distribution/TwendeFleet/export/TwendeFleet-1.0.0-1.ipa
+            mobile/ios/build/distribution/TwendeFleet/export/TwendeFleet-1.0.0-${{ steps.archive.outputs.build_number }}.ipa
             mobile/ios/build/distribution/TwendeFleet/verified-build.json
           if-no-files-found: error
           retention-days: 30
@@ -133,7 +133,7 @@ jobs:
       github.repository == 'Richardkalambata/Twiyende-fleet-' &&
       github.ref == 'refs/heads/ios/2026-11-28-native-app' &&
       needs.signed-ipa.result == 'success'
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     # Allow two sequential 900s Simulator builds before device creation, plus
     # bounded catalog retry, boot, installs, identity checks and real captures.
     timeout-minutes: 90
@@ -161,7 +161,7 @@ jobs:
       - name: Save both actual Welcome images and their provenance manifest
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: Twende-1.0.0-build1-native-welcome-partial-${{ github.run_id }}-${{ github.run_attempt }}
+          name: Twende-1.0.0-build${{ needs.signed-ipa.outputs.build_number }}-native-welcome-partial-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             mobile/ios/build/simulator-captures/rider-05-welcome.png
             mobile/ios/build/simulator-captures/fleet-07-welcome.png
