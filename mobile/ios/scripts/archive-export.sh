@@ -3,6 +3,11 @@
 # This script contains no upload/distribute command and cannot upload to App Store Connect.
 set -euo pipefail
 ios_root="$(cd "$(dirname "$0")/.." && pwd)"
+build_number="$(awk '$1 == "CURRENT_PROJECT_VERSION" && $2 == "=" { print $3 }' "$ios_root/Config/Shared.xcconfig")"
+if [[ ! "$build_number" =~ ^[1-9][0-9]*$ ]]; then
+  echo 'Set CURRENT_PROJECT_VERSION to a positive integer in Config/Shared.xcconfig.' >&2
+  exit 1
+fi
 if [[ "$(uname -s)" != Darwin ]]; then
   echo 'App Store archive/export needs macOS and Xcode. No IPA was built.' >&2
   exit 2
@@ -72,7 +77,7 @@ PY
     CODE_SIGN_IDENTITY="$TWENDE_SIGNING_IDENTITY" PROVISIONING_PROFILE_SPECIFIER="$profile" \
     TWENDE_API_BASE_URL="$TWENDE_API_ORIGIN" \
     TWENDE_SOURCE_COMMIT="$source_commit" \
-    MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=1 archive
+    MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION="$build_number" archive
   xcodebuild -quiet -exportArchive -archivePath "$output/$scheme.xcarchive" \
     -exportOptionsPlist "$output/ExportOptions.plist" -exportPath "$output/export"
   ipa_files=("$output/export/"*.ipa)
@@ -101,7 +106,7 @@ PY
     verification_options+=(--build-run-url "$TWENDE_BUILD_RUN_URL")
   fi
   python3 "$ios_root/scripts/verify-ipa.py" --ipa "$verified_ipa" \
-    --expected-bundle "$bundle_id" --expected-version 1.0.0 --expected-build 1 \
+    --expected-bundle "$bundle_id" --expected-version 1.0.0 --expected-build "$build_number" \
     --expected-team "$TWENDE_TEAM_ID" "${verification_options[@]}" \
     --output "$output/verified-build.json"
 done
