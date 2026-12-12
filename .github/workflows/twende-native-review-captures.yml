@@ -1,0 +1,153 @@
+name: Native Twende screenshots with sample data
+on:
+  push:
+    branches: [codex/ios4-screenshot-qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: macos-26
+    timeout-minutes: 28
+    steps:
+      - name: Check out isolated capture branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Configure simulator-only demo data
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --quiet 44f16d7f949649d5011a1f80bd20fbfc83f4b748 -- mobile/ios
+          python3 - <<'PY'
+          from pathlib import Path
+
+          app = Path("mobile/ios/Twende/App/AppModel.swift")
+          text = app.read_text()
+          original = "        api?.onUnauthorized ="
+          assert text.count(original) == 1
+          text = text.replace("self.api = APIClient(configuration: configuration)", """#if targetEnvironment(simulator)
+                      self.api = ProcessInfo.processInfo.environment["TWENDE_SCREENSHOT_ROLE"] == nil
+                          ? APIClient(configuration: configuration) : nil
+          #else
+                      self.api = APIClient(configuration: configuration)
+          #endif""")
+          text = text.replace(original, '''#if targetEnvironment(simulator)
+                  if let captureRole = ProcessInfo.processInfo.environment["TWENDE_SCREENSHOT_ROLE"],
+                     let screenshotRole = AccountRole(rawValue: captureRole),
+                     AccountRole.available.contains(screenshotRole) {
+                      role = screenshotRole
+                      let nickname = screenshotRole == .passenger ? "Sam" : (screenshotRole == .operator ? "Chanda" : "Mwila")
+                      let identity = PublicUser(id: "sample", name: nickname + " Demo", shortName: nickname,
+                                                phone: "0000000000", role: screenshotRole, initials: String(nickname.prefix(1)), demo: true)
+                      user = identity
+                      let rides = [
+                          Ride(id: "sample-1", fleetNumber: "12", route: "Town to Matero", amountNgwee: 1500,
+                               status: "verified", createdAt: 0, whenLabel: "Today, 09:15", code: "DEMO"),
+                          Ride(id: "sample-2", fleetNumber: "15", route: "Town to Chilenje", amountNgwee: 1250,
+                               status: "verified", createdAt: 0, whenLabel: "Yesterday, 16:20", code: "DEMO"),
+                          Ride(id: "sample-3", fleetNumber: "12", route: "Matero to Town", amountNgwee: 1500,
+                               status: "verified", createdAt: 0, whenLabel: "Yesterday, 08:05", code: "DEMO")
+                      ]
+                      overview = Overview(ok: true, user: identity, balanceNgwee: 24500, todayRides: 13,
+                                          todayNgwee: 22500, buses: [
+                                              FleetBus(id: "sample-12", fleetNumber: "12", route: "Town to Matero"),
+                                              FleetBus(id: "sample-15", fleetNumber: "15", route: "Town to Chilenje")
+                                          ], rides: rides, notices: [], paymentMode: "simulated", payment: nil)
+                  }
+          #endif
+          ''' + original)
+          app.write_text(text)
+
+          ui = Path("mobile/ios/Twende/App/TwendeApp.swift")
+          text = ui.read_text()
+          start = text.index("struct MainTabs:")
+          end = text.index("struct RiderHistoryView:", start)
+          tabs = text[start:end]
+          tabs = tabs.replace("    var body: some View {\n        TabView {", '''    @State private var screenshotTab = 0
+              var body: some View {
+                  TabView(selection: $screenshotTab) {''')
+          tags = {
+              'NavigationStack { HomeView() }': 0,
+              'NavigationStack { LiveMapView() }': 1,
+              'NavigationStack { RiderHistoryView() }': 2,
+              'NavigationStack { AssignmentsView() }': 2,
+              'NavigationStack { BusScanView() }': 2,
+              'NavigationStack { SettingsView() }': 3,
+              'NavigationStack { NoticesView() }': 4,
+          }
+          for original, tag in tags.items():
+              assert tabs.count(original) == 1
+              tabs = tabs.replace(original, original + f".tag({tag})")
+          tabs = tabs.replace("        .tint(TwendeTheme.blue)", '''        .onAppear {
+          #if targetEnvironment(simulator)
+                      if ProcessInfo.processInfo.environment["TWENDE_SCREENSHOT_SCREEN"] == "rides" {
+                          screenshotTab = 2
+                      }
+          #endif
+                  }
+                  .tint(TwendeTheme.blue)''')
+          ui.write_text(text[:start] + tabs + text[end:])
+          PY
+      - name: Build native apps and capture iPhone views
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd mobile/ios
+          mkdir -p "$RUNNER_TEMP/twende-screens"
+          out="$RUNNER_TEMP/twende-screens"
+          runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; items=[r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and ".iOS-" in r["identifier"]]; print(max(items,key=lambda r:tuple(map(int,r["version"].split("."))))["identifier"])')"
+          device="$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if d["name"] == "iPhone 17 Pro"))')"
+          udid="$(xcrun simctl create TwendeCapture "$device" "$runtime")"
+          trap 'xcrun simctl delete "$udid" || true' EXIT
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
+          capture() {
+            local bundle="$1" role="$2" screen="$3" file="$4" expected="$5"
+            SIMCTL_CHILD_TWENDE_SCREENSHOT_ROLE="$role" SIMCTL_CHILD_TWENDE_SCREENSHOT_SCREEN="$screen" xcrun simctl launch --terminate-running-process "$udid" "$bundle"
+            for attempt in $(seq 1 7); do
+              sleep 3
+              xcrun simctl io "$udid" screenshot "$out/$file"
+              if "$RUNNER_TEMP/ocr-twende" "$out/$file" | grep -Fi -- "$expected"; then return; fi
+            done
+            echo "The expected native screen did not render: $file" >&2
+            return 1
+          }
+          cat > "$RUNNER_TEMP/ocr-twende.swift" <<'SWIFT'
+          import Foundation
+          import Vision
+          let request = VNRecognizeTextRequest()
+          request.recognitionLevel = .accurate
+          try VNImageRequestHandler(url: URL(fileURLWithPath: CommandLine.arguments[1])).perform([request])
+          for line in request.results ?? [] {
+              if let top = line.topCandidates(1).first { print(top.string) }
+          }
+          SWIFT
+          xcrun swiftc "$RUNNER_TEMP/ocr-twende.swift" -o "$RUNNER_TEMP/ocr-twende"
+          for scheme in TwendeRider TwendeFleet; do
+            derived="$RUNNER_TEMP/$scheme"
+            xcodebuild -quiet -project Twende.xcodeproj -scheme "$scheme" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM= TWENDE_SOURCE_COMMIT=44f16d7f949649d5011a1f80bd20fbfc83f4b748 TWENDE_API_BASE_URL=https://twende-fleet-refresh.richardkalambata495.workers.dev build
+            app="$derived/Build/Products/Release-iphonesimulator/$scheme.app"
+            xcrun simctl install "$udid" "$app"
+            bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
+            if [ "$scheme" = TwendeRider ]; then
+              capture "$bundle" passenger home Twende-Rider-Wallet.png 'Twende wallet'
+              capture "$bundle" passenger rides Twende-Rider-Rides.png 'Town to Matero'
+            else
+              capture "$bundle" operator home Twende-Fleet-Operator.png 'Your fleet'
+              capture "$bundle" conductor home Twende-Fleet-Conductor.png 'Verify a fare'
+            fi
+          done
+          for file in "$out"/*.png; do
+            dimensions="$(sips -g pixelWidth -g pixelHeight "$file" | awk '/pixel(Width|Height)/ {print $2}' | paste -sdx -)"
+            test "$dimensions" = 1206x2622 || { echo "Unexpected capture size: $dimensions"; exit 1; }
+          done
+          printf 'Native iOS Simulator images from build 4 source.\nRuntime %s.\nThe simulator build uses synthetic sample data and never signs into production.\n' "$runtime" > "$out/Provenance.txt"
+      - name: Save captures for review
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: Twende-native-iPhone-build4-source
+          path: ${{ runner.temp }}/twende-screens
+          if-no-files-found: error
+          retention-days: 7
