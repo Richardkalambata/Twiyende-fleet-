@@ -1,10 +1,14 @@
-# Twende native iOS — initial implementation
+# Twende iOS
+
+## Screen parity review branch
+
+Both iPhone targets open the responsive Twende web screens on the configured Twende host. Review Rider sign-in, wallet, top-up, fare, map and receipts, then Fleet Operator and Conductor sign-in, dashboards and role-specific actions on an iPhone. Exercise the Rider camera scanner and Fleet bus-sign export on the device. The GitHub compile workflow builds both targets without signing or uploading them.
+
+## Earlier native implementation
 
 ## Status
 
-This is the start of two **native SwiftUI applications**, using Apple's camera,
-location, notification and Keychain frameworks. There is no WebView in this
-iOS implementation. It is **not a finished release**, and source configuration
+The earlier implementation used two **native SwiftUI applications** with Apple's camera, location, notification and Keychain frameworks. It is **not a finished release**, and source configuration
 must not be described as metadata verified from a signed IPA.
 
 | Target / shared scheme | Display name | Bundle ID | Requested version | Requested build |
