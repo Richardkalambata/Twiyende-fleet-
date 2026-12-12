@@ -103,7 +103,7 @@ jobs:
           trap 'xcrun simctl delete "$udid" || true' EXIT
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
+          xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || echo "Using the simulator default status bar."
           capture() {
             local bundle="$1" role="$2" screen="$3" file="$4" expected="$5"
             SIMCTL_CHILD_TWENDE_SCREENSHOT_ROLE="$role" SIMCTL_CHILD_TWENDE_SCREENSHOT_SCREEN="$screen" xcrun simctl launch --terminate-running-process "$udid" "$bundle"
