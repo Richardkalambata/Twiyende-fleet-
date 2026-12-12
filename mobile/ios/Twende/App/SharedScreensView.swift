@@ -109,6 +109,21 @@ private final class TwendeScreenBrowser: NSObject, ObservableObject, WKNavigatio
             source: "window.\(bridge) = { postMessage: message => window.webkit.messageHandlers.twendeNative.postMessage(message) };",
             injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
+        // Keep editable fields large enough to prevent WebKit focus zoom.
+        scripts.addUserScript(WKUserScript(
+            source: """
+            const style = document.createElement('style');
+            style.textContent = `
+              :is(input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"],
+                            [type="radio"], [type="range"], [type="file"], [type="hidden"]),
+                  textarea, select, [contenteditable="true"]) {
+                font-size: max(16px, 1rem) !important;
+              }
+            `;
+            document.head.appendChild(style);
+            """,
+            injectionTime: .atDocumentEnd, forMainFrameOnly: true
+        ))
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
