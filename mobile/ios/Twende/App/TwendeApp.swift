@@ -18,9 +18,14 @@ struct TwendeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(model)
-                .tint(TwendeTheme.blue)
+            Group {
+                if let configuration = model.configuration {
+                    SharedScreensView(configuration: configuration)
+                } else {
+                    RootView().environmentObject(model)
+                }
+            }
+            .tint(TwendeTheme.blue)
         }
     }
 }
@@ -558,6 +563,14 @@ struct HomeView: View {
                             websiteLink("Lost and found", icon: "mappin.circle", path: "business/drive/lost")
                         }
                     }
+                }
+            } else if let message = model.overviewError {
+                Section {
+                    Label("Couldn’t load your account", systemImage: "exclamationmark.circle")
+                        .font(.headline)
+                    Text(message)
+                        .foregroundStyle(.secondary)
+                    Button("Try again") { Task { await model.reload() } }
                 }
             } else {
                 Section { ProgressView("Loading your account…") }

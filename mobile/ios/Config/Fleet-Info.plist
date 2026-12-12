@@ -24,6 +24,10 @@
 	<true/>
 	<key>TwendeAPIBaseURL</key>
 	<string>$(TWENDE_API_BASE_URL)</string>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>$(TWENDE_WEB_HOST)</string>
+	</array>
 	<key>TwendeSourceCommit</key>
 	<string>$(TWENDE_SOURCE_COMMIT)</string>
 	<key>NSCameraUsageDescription</key>

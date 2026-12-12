@@ -2,7 +2,7 @@ name: Twende native iOS compile
 
 on:
   push:
-    branches: [codex/twende-native-ios-1.0.0, ios/2026-11-28-native-app]
+    branches: [codex/twende-native-ios-1.0.0, ios/2026-11-28-native-app, codex/twende-ios-screen-parity]
     paths:
       - mobile/ios/**
       - .github/workflows/twende-ios-compile.yml
