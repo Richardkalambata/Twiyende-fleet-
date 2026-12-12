@@ -7,8 +7,8 @@ permissions:
   contents: read
 jobs:
   capture:
-    runs-on: macos-26
-    timeout-minutes: 28
+    runs-on: xcode-27
+    timeout-minutes: 15
     steps:
       - name: Check out isolated capture branch
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -101,6 +101,7 @@ jobs:
           device="$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if d["name"] == "iPhone 17 Pro"))')"
           udid="$(xcrun simctl create TwendeCapture "$device" "$runtime")"
           trap 'xcrun simctl delete "$udid" || true' EXIT
+          echo "Booting iPhone 17 Pro with $runtime"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || echo "Using the simulator default status bar."
@@ -125,11 +126,14 @@ jobs:
               if let top = line.topCandidates(1).first { print(top.string) }
           }
           SWIFT
+          echo "Building screenshot text verifier"
           xcrun swiftc "$RUNNER_TEMP/ocr-twende.swift" -o "$RUNNER_TEMP/ocr-twende"
           for scheme in TwendeRider TwendeFleet; do
             derived="$RUNNER_TEMP/$scheme"
-            xcodebuild -quiet -project Twende.xcodeproj -scheme "$scheme" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM= TWENDE_SOURCE_COMMIT=44f16d7f949649d5011a1f80bd20fbfc83f4b748 TWENDE_API_BASE_URL=https://twende-fleet-refresh.richardkalambata495.workers.dev build
+            echo "Building $scheme"
+            xcodebuild -project Twende.xcodeproj -scheme "$scheme" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM= TWENDE_SOURCE_COMMIT=44f16d7f949649d5011a1f80bd20fbfc83f4b748 TWENDE_API_BASE_URL=https://twende-fleet-refresh.richardkalambata495.workers.dev build
             app="$derived/Build/Products/Release-iphonesimulator/$scheme.app"
+            echo "Installing $scheme"
             xcrun simctl install "$udid" "$app"
             bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
             if [ "$scheme" = TwendeRider ]; then
@@ -143,6 +147,7 @@ jobs:
           for file in "$out"/*.png; do
             dimensions="$(sips -g pixelWidth -g pixelHeight "$file" | awk '/pixel(Width|Height)/ {print $2}' | paste -sdx -)"
             test "$dimensions" = 1206x2622 || { echo "Unexpected capture size: $dimensions"; exit 1; }
+            sips -s format jpeg -s formatOptions best "$file" --out "${file%.png}.jpg" >/dev/null
           done
           printf 'Native iOS Simulator images from build 4 source.\nRuntime %s.\nThe simulator build uses synthetic sample data and never signs into production.\n' "$runtime" > "$out/Provenance.txt"
       - name: Save captures for review
