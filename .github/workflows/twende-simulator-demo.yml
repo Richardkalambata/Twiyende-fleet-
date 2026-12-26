@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           # Use an iPhone simulator that already exists on this machine, newest iOS first.
-          udid="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; c=[(tuple(map(int,k.split(".iOS-")[1].split("-"))),"Pro" in x["name"],x["name"],x["udid"]) for k,v in d.items() if ".iOS-" in k for x in v if x["name"].startswith("iPhone")]; print(max(c)[3])')"
+          udid="$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; d=json.load(sys.stdin)["devices"]; c=[(tuple(map(int,re.findall(r"\d+",k.split(".iOS-")[1])[:2])),"Pro" in x["name"],x["name"],x["udid"]) for k,v in d.items() if ".iOS-" in k for x in v if x["name"].startswith("iPhone")]; print(max(c)[3])')"
           xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b >/dev/null
           xcrun simctl install "$udid" "$(ls -d build/Build/Products/Debug-iphonesimulator/${{ matrix.scheme }}.app)"
           # First launch warms the network and caches so the recording shows a normal start.
