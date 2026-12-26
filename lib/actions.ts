@@ -43,6 +43,7 @@ import {
 } from './service';
 import { beginOperatorVerification, completeOperatorVerification } from './operator-verification';
 import { requiresOperatorSms } from './operator-sms-policy';
+import { deleteAccount } from './account-deletion';
 import type { Fail, Role } from './types';
 
 function refresh() {
@@ -344,6 +345,16 @@ export async function changePinAction(role: Role, _prev: Fail | null, formData: 
   if (!result.ok) return result;
   await destroySession(role);
   redirect(role === 'operator' ? '/business/login' : role === 'conductor' ? '/business/conductor/login' : '/login');
+}
+
+export async function deleteAccountAction(role: Role, _prev: Fail | null, formData: FormData): Promise<Fail | null> {
+  if (!isRole(role)) return { ok: false, message: 'Sign in again.' };
+  const user = await requireUser([role]);
+  const result = await deleteAccount(user.id, role, String(formData.get('pin') ?? ''), String(formData.get('confirm') ?? ''));
+  if (!result.ok) return result;
+  await destroySession(role);
+  refresh();
+  redirect(role === 'operator' ? '/business/login?deleted=1' : role === 'conductor' ? '/business/conductor/login?deleted=1' : '/login?deleted=1');
 }
 
 export async function saveCompanyAction(_prev: Fail | null, formData: FormData): Promise<Fail | null> {

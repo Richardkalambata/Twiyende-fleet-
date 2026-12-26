@@ -33,7 +33,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the QR code displayed on a Twende bus to select its bus number.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Show your location and nearby Twende buses on the map.</string>
+	<string>Share your assigned bus location with riders during a shift while Twende Fleet is open.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
@@ -47,11 +47,5 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Share your assigned bus location during a shift, including when Twende Fleet is in the background. Sharing stops when your shift ends.</string>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>location</string>
-	</array>
 </dict>
 </plist>

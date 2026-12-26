@@ -57,8 +57,7 @@ def main():
             'UIApplicationSupportsIndirectInputEvents': True,
         }
         if flavor == 'Fleet':
-            info['NSLocationAlwaysAndWhenInUseUsageDescription'] = 'Share your assigned bus location during a shift, including when Twende Fleet is in the background. Sharing stops when your shift ends.'
-            info['UIBackgroundModes'] = ['location']
+            info['NSLocationWhenInUseUsageDescription'] = 'Share your assigned bus location with riders during a shift while Twende Fleet is open.'
         (ROOT / 'Config' / f'{flavor}-Info.plist').write_bytes(plistlib.dumps(info, sort_keys=False))
         product = obj(name + ':product', f'isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = {name}.app; sourceTree = BUILT_PRODUCTS_DIR;')
         product_refs.append(product)

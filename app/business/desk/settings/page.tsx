@@ -1,9 +1,11 @@
 import { requireUser } from '@/lib/auth';
 import { canResetDemoDatabase } from '@/lib/db';
 import { resetDemoAction, signOutAction } from '@/lib/actions';
+import { DeleteAccountForm } from '@/components/delete-account-form';
 import { CompanyForm, ProfileForms } from '@/components/account-forms';
 import { LogoutIcon } from '@/components/icons';
 import { buttonClass } from '@/components/shell';
+import { paymentNotice } from '@/lib/payment-notice';
 import { companyName } from '@/lib/service';
 
 export const metadata = { title: 'Settings' };
@@ -25,7 +27,8 @@ export default async function SettingsPage() {
       </section>
       <CompanyForm name={await companyName(user.id)} />
       <ProfileForms role="operator" name={user.name} />
-      <p className="text-[12px] text-[#8A93A6]">Payments simulated. SMS is recorded and not sent.</p>
+      <DeleteAccountForm role="operator" />
+      <p className="text-[12px] text-[#5C6578]">{paymentNotice()}</p>
       {user.demo && canResetDemoDatabase() ? (
         <form action={resetDemoAction} className="rounded-2xl bg-white p-4">
           <h2 className="font-bold">Reset demo data</h2>

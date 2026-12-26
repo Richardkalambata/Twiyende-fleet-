@@ -8,7 +8,7 @@ import { homeFor, listDemoAccounts } from '@/lib/service';
 import type { Role } from '@/lib/types';
 import { LoginForm } from './login-form';
 
-export type SignInParams = { error?: string; bus?: string; created?: string; forgot?: string; pinReset?: string };
+export type SignInParams = { error?: string; bus?: string; created?: string; forgot?: string; pinReset?: string; deleted?: string };
 
 export async function SignInPage({ role, searchParams }: { role: Role; searchParams: Promise<SignInParams> }) {
   const [user, params, requestHeaders] = await Promise.all([getCurrentUser(role), searchParams, headers()]);
@@ -18,7 +18,7 @@ export async function SignInPage({ role, searchParams }: { role: Role; searchPar
   const accounts = recovery ? [] : (await listDemoAccounts()).filter((account) => account.role === role);
   return <LoginForm gate={role} bus={bus} accounts={accounts} error={params.error}
     recovery={recovery} recoveryAvailable={pinResetAvailable()}
-    notice={params.pinReset === '1' ? 'PIN reset. Sign in with your new PIN.' : params.created === '1' ? 'Account created. Sign in to continue.' : undefined}
+    notice={params.deleted === '1' ? 'Your account has been deleted.' : params.pinReset === '1' ? 'PIN reset. Sign in with your new PIN.' : params.created === '1' ? 'Account created. Sign in to continue.' : undefined}
     compact={/\bTwendeAndroid\//.test(requestHeaders.get('user-agent') ?? '')}
     operatorSmsRequired={role === 'operator' && requiresOperatorSms()} />;
 }

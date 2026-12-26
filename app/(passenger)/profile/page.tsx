@@ -1,4 +1,5 @@
 import { requireUser } from '@/lib/auth';
+import { DeleteAccountForm } from '@/components/delete-account-form';
 import { ProfileMenu } from '@/components/profile-menu';
 import { Avatar } from '@/components/shell';
 import { formatPhone } from '@/lib/phone';
@@ -30,6 +31,7 @@ export default async function ProfilePage() {
         </div>
       </dl>
       <ProfileMenu name={user.name} notices={notices} />
+      <DeleteAccountForm role="passenger" />
       <p className="text-center text-[12px] text-[#8A93A6]">{today}</p>
     </div>
   );

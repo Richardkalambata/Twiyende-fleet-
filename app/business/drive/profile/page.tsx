@@ -1,6 +1,7 @@
 import { requireUser } from '@/lib/auth';
 import { signOutAction } from '@/lib/actions';
 import { ConductorWalletForm } from '@/components/conductor-wallet-form';
+import { DeleteAccountForm } from '@/components/delete-account-form';
 import { ProfileForms } from '@/components/account-forms';
 import { Avatar } from '@/components/shell';
 import { formatPhone } from '@/lib/phone';
@@ -36,6 +37,7 @@ export default async function ConductorProfilePage() {
           Log out
         </button>
       </form>
+      <DeleteAccountForm role="conductor" />
     </div>
   );
 }
