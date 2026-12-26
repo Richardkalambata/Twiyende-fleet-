@@ -6,7 +6,15 @@ Build 6 is already on TestFlight, so the next upload is build 7. Nothing here ha
 - Riders, conductors and operators can delete their account in the app.
 - The privacy, help and terms pages match what the apps do.
 - Twende Fleet no longer asks for background location.
-- Pages say clearly that payments are not available.
+- Pages say what payments do: simulated in demo mode, unavailable in production mode.
+
+## Decide first: the live service is in demo mode
+
+On 26 December 2026 the live Worker had `TWENDE_ENV=demo`. In that mode top-ups and payouts are simulated and
+seeded demo accounts can sign in. Apple does not accept demo or test versions, so do not submit while the live
+service is in this mode. Setting `TWENDE_ENV=production` makes payments unavailable and blocks demo accounts.
+It also stops test-only sign-in and PIN-reset behaviour, so text messages must work first. This has not been changed.
+A production version with no payments may still be too incomplete for review.
 
 ## Release order
 1. Review the pull request and merge it into `codex/twende-ios-screen-parity`.
