@@ -204,8 +204,8 @@ API origin is deliberately invalid and the app shows a configuration message.
 Do not point it at a production host until the required API exists there.
 Select `TwendeRider` or `TwendeFleet`. In Signing & Capabilities, select your
 team and enable automatic signing. Register the two explicit identifiers with
-Push Notifications enabled. Fleet declares background location only for active
-conductor shifts; Rider does not request that capability.
+Push Notifications enabled. Neither app requests background
+location. Fleet shares a conductor's location only during a shift while the app is open.
 
 To compile without signing or Apple credentials:
 
