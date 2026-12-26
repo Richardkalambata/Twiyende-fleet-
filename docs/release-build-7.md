@@ -14,7 +14,8 @@ On 26 December 2026 the live Worker had `TWENDE_ENV=demo`. In that mode top-ups 
 seeded demo accounts can sign in. Apple does not accept demo or test versions, so do not submit while the live
 service is in this mode. Setting `TWENDE_ENV=production` makes payments unavailable and blocks demo accounts.
 It also stops test-only sign-in and PIN-reset behaviour, so text messages must work first. This has not been changed.
-A production version with no payments may still be too incomplete for review.
+Production mode also refuses new rider sign-ups until phone verification is built, and new fleet accounts need
+approval (`signupPassenger` and `signupOperator` in `lib/service.ts`). So neither mode is ready for review today.
 
 ## Release order
 1. Review the pull request and merge it into `codex/twende-ios-screen-parity`.
