@@ -3,6 +3,8 @@
 import { riderPaymentPath } from '@/lib/codes';
 import { canResetDemoDatabase } from './db';
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
+import { requestRiderCode, SIGNUP_TTL } from './rider-verification';
 import { redirect } from 'next/navigation';
 import { createSession, destroySession, getCurrentUser, isRole, requireUser } from './auth';
 import {
@@ -292,18 +294,32 @@ export async function resetDemoAction() {
   redirect('/business/desk?reset=1');
 }
 
+const signupCookie = '__Host-twende-signup';
+
+export async function sendRiderCodeAction(_prev: { phone?: string; message?: string } | null, form: FormData) {
+  const result = await requestRiderCode(String(form.get('phone') ?? ''));
+  if (!result) return { message: 'Could not send a code. Check your Zambian mobile number and try again in a minute.' };
+  (await cookies()).set(signupCookie, result.token, {
+    httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: SIGNUP_TTL,
+  });
+  return { phone: result.phone };
+}
+
 export async function signupPassengerAction(_prev: Fail | null, formData: FormData): Promise<Fail | null> {
   if (String(formData.get('pin') ?? '') !== String(formData.get('confirm') ?? '')) {
     return { ok: false, message: 'The two PINs do not match.' };
   }
   if (formData.get('terms') !== 'on') return { ok: false, message: 'Agree to the terms to create an account.' };
+  const jar = await cookies();
   const result = await signupPassenger({
+    verification: { token: jar.get(signupCookie)?.value ?? '', code: String(formData.get('code') ?? '') },
     name: String(formData.get('name') ?? ''),
     phone: String(formData.get('phone') ?? ''),
     pin: String(formData.get('pin') ?? ''),
     network: String(formData.get('network') ?? ''),
   });
   if (!result.ok) return result;
+  if (jar.has(signupCookie)) jar.delete(signupCookie);
   await destroySession('passenger');
   const bus = formData.get('bus');
   redirect(riderPaymentPath(bus) ? `/login?created=1&bus=${bus}` : '/login?created=1');

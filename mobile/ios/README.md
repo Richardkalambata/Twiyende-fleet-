@@ -4,6 +4,14 @@
 
 Both iPhone targets open the responsive Twende web screens on the configured Twende host. Review Rider sign-in, wallet, top-up, fare, map and receipts, then Fleet Operator and Conductor sign-in, dashboards and role-specific actions on an iPhone. Exercise the Rider camera scanner and Fleet bus-sign export on the device. The GitHub compile workflow builds both targets without signing or uploading them.
 
+### Registration and review access
+
+* Apply the additive database schema from this revision before enabling the registration endpoint. The rider challenge table uses five-minute expiry and a five-attempt limit. Only a phone digest and token digest are persisted alongside the provider reference and counters.
+* Use separate Verify services for rider registration, PIN recovery and operator sign-in. Set the server variable `TWILIO_SIGNUP_SERVICE_SID` to the rider service with six-digit SMS enabled for Zambia. Registration is unavailable in production until configured. The service caps signup requests at 100 per hour across the installation.
+* Confirm a new rider can receive an SMS and sign in on an installed build, including a scanned bus link. Check expiry, retry, and a changed phone. Verify Fleet registration directs operators to support for approval.
+* From a clean install, sign into the isolated reviewer environment as a rider, operator and conductor. Check that each account can reach the assigned functions without access to staff phones or real customer accounts. Keep production SMS checks enabled.
+* Record the tested host, database environment, source revision and installed build. Keep the public release on hold until collection and payout confirmations work with the actual provider.
+
 ## Earlier native implementation
 
 ## Status

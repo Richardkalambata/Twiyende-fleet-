@@ -19,6 +19,7 @@ TRUNCATE TABLE
   support_messages,
   support_tickets,
   operator_verifications,
+  rider_signups,
   pin_resets,
   login_limits,
   sessions,
@@ -74,6 +75,15 @@ CREATE TABLE IF NOT EXISTS operator_verifications (
   expires_at BIGINT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS rider_signups (
+  id TEXT PRIMARY KEY,
+  phone_hash TEXT NOT NULL UNIQUE,
+  provider_sid TEXT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS rider_signups_expires ON rider_signups(expires_at);
 
 CREATE TABLE IF NOT EXISTS pin_resets (
   id TEXT PRIMARY KEY,
