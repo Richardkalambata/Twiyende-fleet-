@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import time
 import hashlib
 import hmac
 import http.client
@@ -41,6 +42,10 @@ SHA = re.compile(r'[a-f0-9]{40}\Z')
 
 class DeploymentError(Exception):
     """Messages must be safe for public CI logs; no raw server data."""
+
+
+class DeploymentTransition(DeploymentError):
+    """The two read-only active version samples disagree."""
 
 
 def require(condition, message):
@@ -286,7 +291,8 @@ def inspect(api):
     config['preview_urls'] = subdomain['previews_enabled']
     preserved['subdomain'] = subdomain
     # Detect a deployment racing the settings reads.
-    require(active_deployment(api.get(prefix + '/deployments')) == current, 'The active deployment changed during inspection; retry after reviewing the new deployment.')
+    if active_deployment(api.get(prefix + '/deployments')) != current:
+        raise DeploymentTransition('The active deployment changed during inspection; review the new deployment.')
     return current, config, preserved, flag
 
 
@@ -324,7 +330,23 @@ def private_json(path, value):
 
 
 def run(command, api, folder, account, commit, root=ROOT):
-    current, live_config, preserved, flag = inspect(api)
+    # Retry only read-only checks after an upload. Never repeat a deployment,
+    # accept a split rollout or weaken the saved configuration and tag checks.
+    if command == 'verify':
+        previous = read_state(folder, account, commit)['previous']
+        for delay in (0, 3, 6, 12):
+            if delay:
+                time.sleep(delay)
+            try:
+                current, live_config, preserved, flag = inspect(api)
+            except DeploymentTransition:
+                if delay == 12:
+                    raise
+                continue
+            if current != previous:
+                break
+    else:
+        current, live_config, preserved, flag = inspect(api)
     public = {'worker': WORKER, 'subdomain': SUBDOMAIN, 'api_origin': ORIGIN, 'source_commit': commit,
               'checked_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
               'phase': command}

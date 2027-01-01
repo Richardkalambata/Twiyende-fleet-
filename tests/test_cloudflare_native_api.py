@@ -189,7 +189,35 @@ class CloudflareDeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(helper.DeploymentError, 'changed after preparation'):
                 helper.run('check', api, folder, ACCOUNT, COMMIT)
 
-    def test_verify_requires_new_version_enabled_flag_preservation_and_source_tag(self):
+    def test_verify_waits_for_one_consistent_new_snapshot(self):
+        folder, api = self.make_prepared()
+        previous = helper.inspect(api)
+        api.deployed()
+        active = helper.inspect(api)
+        with patch.object(helper, 'inspect', side_effect=[
+                previous, helper.DeploymentTransition('changing'), active]), patch.object(helper.time, 'sleep') as sleep:
+            report = helper.run('verify', api, folder, ACCOUNT, COMMIT)
+        self.assertEqual(report['version_id'], NEXT_VERSION)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [3, 6])
+
+    def make_prepared(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder, api = Path(temp.name), FakeAPI()
+        helper.run('prepare', api, folder, ACCOUNT, COMMIT)
+        return folder, api
+
+    def test_unstable_snapshot_fails_and_preflight_never_retries(self):
+        folder, api = self.make_prepared()
+        for command, count in [('prepare', 1), ('check', 1), ('verify', 4)]:
+            with patch.object(helper, 'inspect', side_effect=helper.DeploymentTransition('changing')) as inspect, patch.object(helper.time, 'sleep'):
+                with self.assertRaises(helper.DeploymentTransition):
+                    helper.run(command, api, folder, ACCOUNT, COMMIT)
+                self.assertEqual(inspect.call_count, count)
+            self.assertFalse((folder / 'deployment-report.json').exists())
+
+    @patch.object(helper.time, 'sleep')
+    def test_verify_requires_new_version_enabled_flag_preservation_and_source_tag(self, _sleep):
         for mutation in ('success', 'same_version', 'wrong_tag', 'changed_var', 'changed_asset_routing', 'missing_flag'):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
                 folder, api = Path(temp), FakeAPI()
