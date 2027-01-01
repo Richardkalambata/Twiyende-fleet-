@@ -3,6 +3,8 @@
 import { riderPaymentPath } from '@/lib/codes';
 import { canResetDemoDatabase } from './db';
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
+import { requestRiderCode, SIGNUP_TTL } from './rider-verification';
 import { redirect } from 'next/navigation';
 import { createSession, destroySession, getCurrentUser, isRole, requireUser } from './auth';
 import {
@@ -43,6 +45,7 @@ import {
 } from './service';
 import { beginOperatorVerification, completeOperatorVerification } from './operator-verification';
 import { requiresOperatorSms } from './operator-sms-policy';
+import { deleteAccount } from './account-deletion';
 import type { Fail, Role } from './types';
 
 function refresh() {
@@ -291,18 +294,32 @@ export async function resetDemoAction() {
   redirect('/business/desk?reset=1');
 }
 
+const signupCookie = '__Host-twende-signup';
+
+export async function sendRiderCodeAction(_prev: { phone?: string; message?: string } | null, form: FormData) {
+  const result = await requestRiderCode(String(form.get('phone') ?? ''));
+  if (!result) return { message: 'Could not send a code. Check your Zambian mobile number and try again in a minute.' };
+  (await cookies()).set(signupCookie, result.token, {
+    httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: SIGNUP_TTL,
+  });
+  return { phone: result.phone };
+}
+
 export async function signupPassengerAction(_prev: Fail | null, formData: FormData): Promise<Fail | null> {
   if (String(formData.get('pin') ?? '') !== String(formData.get('confirm') ?? '')) {
     return { ok: false, message: 'The two PINs do not match.' };
   }
   if (formData.get('terms') !== 'on') return { ok: false, message: 'Agree to the terms to create an account.' };
+  const jar = await cookies();
   const result = await signupPassenger({
+    verification: { token: jar.get(signupCookie)?.value ?? '', code: String(formData.get('code') ?? '') },
     name: String(formData.get('name') ?? ''),
     phone: String(formData.get('phone') ?? ''),
     pin: String(formData.get('pin') ?? ''),
     network: String(formData.get('network') ?? ''),
   });
   if (!result.ok) return result;
+  if (jar.has(signupCookie)) jar.delete(signupCookie);
   await destroySession('passenger');
   const bus = formData.get('bus');
   redirect(riderPaymentPath(bus) ? `/login?created=1&bus=${bus}` : '/login?created=1');
@@ -344,6 +361,16 @@ export async function changePinAction(role: Role, _prev: Fail | null, formData: 
   if (!result.ok) return result;
   await destroySession(role);
   redirect(role === 'operator' ? '/business/login' : role === 'conductor' ? '/business/conductor/login' : '/login');
+}
+
+export async function deleteAccountAction(role: Role, _prev: Fail | null, formData: FormData): Promise<Fail | null> {
+  if (!isRole(role)) return { ok: false, message: 'Sign in again.' };
+  const user = await requireUser([role]);
+  const result = await deleteAccount(user.id, role, String(formData.get('pin') ?? ''), String(formData.get('confirm') ?? ''));
+  if (!result.ok) return result;
+  await destroySession(role);
+  refresh();
+  redirect(role === 'operator' ? '/business/login?deleted=1' : role === 'conductor' ? '/business/conductor/login?deleted=1' : '/login?deleted=1');
 }
 
 export async function saveCompanyAction(_prev: Fail | null, formData: FormData): Promise<Fail | null> {

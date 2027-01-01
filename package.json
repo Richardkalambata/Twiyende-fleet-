@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test --test-concurrency=1 tests/flows.test.ts tests/tracking.test.ts",
+    "test": "tsx --test --test-concurrency=1 tests/flows.test.ts tests/tracking.test.ts tests/account-deletion.test.ts",
     "test:e2e": "playwright test",
     "db:prepare": "node scripts/prepare-database.mjs",
     "build:cloudflare": "opennextjs-cloudflare build",

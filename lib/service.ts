@@ -1,3 +1,4 @@
+import { verifyRiderCode } from './rider-verification';
 import { createHash } from 'node:crypto';
 import { allowAttempt } from './attempt-limit';
 import { getDb, isInTransaction, resetDatabase, withTransaction } from './db';
@@ -1565,10 +1566,10 @@ export async function ridesForExport(ownerId: string, range: RangeKey, year?: nu
   }));
 }
 
-export async function signupPassenger(input: { name: string; phone: string; pin: string; network: string }) {
-  if (process.env.TWENDE_ENV === 'production') {
-    return { ok: false as const, message: 'New rider accounts require phone verification. Sign-up is currently unavailable.' };
-  }
+export async function signupPassenger(input: {
+  name: string; phone: string; pin: string; network: string;
+  verification?: { token: string; code: string };
+}) {
   const name = cleanText(input.name, 60);
   const phone = normalizePhone(input.phone);
   if (name.length < 2) return { ok: false as const, message: 'Enter your name.' };
@@ -1576,6 +1577,12 @@ export async function signupPassenger(input: { name: string; phone: string; pin:
   if (!/^\d{6}$/.test(input.pin)) return { ok: false as const, message: 'Choose a 6-digit PIN.' };
   if (!['mtn', 'airtel', 'zamtel'].includes(input.network)) {
     return { ok: false as const, message: 'Choose MTN, Airtel, or Zamtel.' };
+  }
+  if (process.env.TWENDE_ENV === 'production') {
+    const proof = input.verification;
+    if (!proof || !await verifyRiderCode(phone, proof.token, proof.code)) {
+      return { ok: false as const, message: 'Check the six-digit SMS code or request a new one.' };
+    }
   }
   const id = nid('usr');
   try {
