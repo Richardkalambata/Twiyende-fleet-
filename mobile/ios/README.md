@@ -1,10 +1,22 @@
-# Twende native iOS — initial implementation
+# Twende iOS
+
+## Screen parity review branch
+
+Both iPhone targets open the responsive Twende web screens on the configured Twende host. Review Rider sign-in, wallet, top-up, fare, map and receipts, then Fleet Operator and Conductor sign-in, dashboards and role-specific actions on an iPhone. Exercise the Rider camera scanner and Fleet bus-sign export on the device. The GitHub compile workflow builds both targets without signing or uploading them.
+
+### Registration and review access
+
+* Apply the additive database schema from this revision before enabling the registration endpoint. The rider challenge table uses five-minute expiry and a five-attempt limit. Only a phone digest and token digest are persisted alongside the provider reference and counters.
+* Use separate Verify services for rider registration, PIN recovery and operator sign-in. Set the server variable `TWILIO_SIGNUP_SERVICE_SID` to the rider service with six-digit SMS enabled for Zambia. Registration is unavailable in production until configured. The service caps signup requests at 100 per hour across the installation.
+* Confirm a new rider can receive an SMS and sign in on an installed build, including a scanned bus link. Check expiry, retry, and a changed phone. Verify Fleet registration directs operators to support for approval.
+* From a clean install, sign into the isolated reviewer environment as a rider, operator and conductor. Check that each account can reach the assigned functions without access to staff phones or real customer accounts. Keep production SMS checks enabled.
+* Record the tested host, database environment, source revision and installed build. Keep the public release on hold until collection and payout confirmations work with the actual provider.
+
+## Earlier native implementation
 
 ## Status
 
-This is the start of two **native SwiftUI applications**, using Apple's camera,
-location, notification and Keychain frameworks. There is no WebView in this
-iOS implementation. It is **not a finished release**, and source configuration
+The earlier implementation used two **native SwiftUI applications** with Apple's camera, location, notification and Keychain frameworks. It is **not a finished release**, and source configuration
 must not be described as metadata verified from a signed IPA.
 
 | Target / shared scheme | Display name | Bundle ID | Requested version | Requested build |
@@ -200,8 +212,8 @@ API origin is deliberately invalid and the app shows a configuration message.
 Do not point it at a production host until the required API exists there.
 Select `TwendeRider` or `TwendeFleet`. In Signing & Capabilities, select your
 team and enable automatic signing. Register the two explicit identifiers with
-Push Notifications enabled. Fleet declares background location only for active
-conductor shifts; Rider does not request that capability.
+Push Notifications enabled. Neither app requests background
+location. Fleet shares a conductor's location only during a shift while the app is open.
 
 To compile without signing or Apple credentials:
 

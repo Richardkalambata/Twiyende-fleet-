@@ -649,3 +649,63 @@ test('the same fare retry returns one receipt and debits the wallet once', async
     else process.env.TWENDE_ENV = previous;
   }
 });
+
+test('rider signup requires a dedicated service, a matching live code, and single use', async (t) => {
+  await useIsolatedDatabase();
+  const { getDb, resetDatabase } = await import('../lib/db');
+  const { requestRiderCode, riderSignupMode, verifyRiderCode } = await import('../lib/rider-verification');
+  const { signupPassenger } = await import('../lib/service');
+  await resetDatabase();
+  const db = await getDb();
+  const keys = ['TWENDE_ENV', 'TWILIO_API_KEY', 'TWILIO_API_SECRET', 'TWILIO_SIGNUP_SERVICE_SID', 'TWILIO_PIN_RESET_SERVICE_SID'];
+  const prior = keys.map(k => process.env[k]);
+  t.after(() => keys.forEach((k, i) => {
+    if (prior[i] === undefined) delete process.env[k];
+    else process.env[k] = prior[i];
+  }));
+  const service = 'VA' + 'a'.repeat(32), sid = 'VE' + 'b'.repeat(32);
+  Object.assign(process.env, { TWENDE_ENV: 'production', TWILIO_API_KEY: 'fixture', TWILIO_API_SECRET: 'fixture',
+    TWILIO_SIGNUP_SERVICE_SID: service, TWILIO_PIN_RESET_SERVICE_SID: service });
+  const applicant = { name: 'Test Rider', phone: '0975000123', network: 'mtn', pin: '186245' };
+  assert.equal(riderSignupMode(), 'unavailable');
+  assert.equal(await requestRiderCode(applicant.phone), null);
+  assert.equal((await signupPassenger(applicant)).ok, false);
+  process.env.TWILIO_PIN_RESET_SERVICE_SID = 'VA' + 'c'.repeat(32);
+  assert.equal(riderSignupMode(), 'verify');
+  let providerCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    providerCalls++;
+    const form = init.body as URLSearchParams;
+    assert.ok(url.startsWith('https://verify.twilio.com/v2/Services/' + service + '/'));
+    if (url.endsWith('/Verifications')) {
+      assert.equal(form.get('Channel'), 'sms');
+      assert.match(form.get('To')!, /^\+26097500012[345]$/);
+      return Response.json({ status: 'pending', sid });
+    }
+    assert.equal(form.get('VerificationSid'), sid);
+    const code = form.get('Code');
+    return Response.json({ status: code === '111111' ? 'pending' : 'approved', sid: code === '222222' ? 'other' : sid });
+  });
+  const challenge = await requestRiderCode('+260975000123');
+  assert.ok(challenge);
+  const { token } = challenge;
+  assert.equal(await requestRiderCode(applicant.phone), null);
+  assert.equal(await verifyRiderCode('0975000124', token, '333333'), false);
+  assert.equal(providerCalls, 1);
+  assert.equal(await verifyRiderCode(applicant.phone, token, '111111'), false);
+  assert.equal(await verifyRiderCode(applicant.phone, token, '222222'), false);
+  const verified = { ...applicant, verification: { token, code: '333333' } };
+  const created = await signupPassenger(verified);
+  assert.ok(created.ok);
+  assert.equal(await verifyRiderCode(applicant.phone, token, '333333'), false);
+  assert.equal(providerCalls, 4);
+  const expired = await requestRiderCode('0975000124');
+  assert.ok(expired);
+  await db.run('UPDATE rider_signups SET expires_at = 0');
+  assert.equal(await verifyRiderCode(expired.phone, expired.token, '333333'), false);
+  const capped = await requestRiderCode('0975000125');
+  assert.ok(capped);
+  for (let n = 0; n < 5; n++) assert.equal(await verifyRiderCode(capped.phone, capped.token, '111111'), false);
+  assert.equal(await verifyRiderCode(capped.phone, capped.token, '333333'), false);
+  assert.equal(providerCalls, 11);
+});

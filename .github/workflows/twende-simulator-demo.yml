@@ -1,0 +1,51 @@
+name: Twende simulator demo video
+# Records the real apps launching in Apple's iOS Simulator. Not a physical device. No signing, no upload to Apple.
+on:
+  push:
+    branches: [fix/account-deletion-privacy]
+    paths: [.github/workflows/twende-simulator-demo.yml]
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { scheme: TwendeRider, bundle: com.modernmindsettechnologies.twende }
+          - { scheme: TwendeFleet, bundle: com.modernmindsettechnologies.twendefleet }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build for the simulator
+        run: |
+          set -euo pipefail
+          python3 mobile/ios/scripts/generate-project.py
+          xcodebuild -project mobile/ios/Twende.xcodeproj -scheme ${{ matrix.scheme }} -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            TWENDE_API_BASE_URL=https://twende-fleet-refresh.richardkalambata495.workers.dev \
+            CODE_SIGNING_ALLOWED=NO build | tail -5
+      - name: Launch and record
+        run: |
+          set -euo pipefail
+          # Use an iPhone simulator that already exists on this machine, newest iOS first.
+          udid="$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; d=json.load(sys.stdin)["devices"]; c=[(tuple(map(int,re.findall(r"\d+",k.split(".iOS-")[1])[:2])),"Pro" in x["name"],x["name"],x["udid"]) for k,v in d.items() if ".iOS-" in k for x in v if x["name"].startswith("iPhone")]; print(max(c)[3])')"
+          xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b >/dev/null
+          xcrun simctl install "$udid" "$(ls -d build/Build/Products/Debug-iphonesimulator/${{ matrix.scheme }}.app)"
+          # First launch warms the network and caches so the recording shows a normal start.
+          xcrun simctl launch "$udid" ${{ matrix.bundle }}; sleep 25; xcrun simctl terminate "$udid" ${{ matrix.bundle }}
+          xcrun simctl io "$udid" recordVideo --codec h264 --force "${{ matrix.scheme }}-simulator.mp4" & rec=$!
+          sleep 4; xcrun simctl launch "$udid" ${{ matrix.bundle }}; sleep 18
+          xcrun simctl io "$udid" screenshot "${{ matrix.scheme }}-simulator.png"
+          kill -INT "$rec"; wait "$rec" || true
+          ls -l *.mp4 *.png
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ matrix.scheme }}-simulator
+          path: |
+            *.mp4
+            *.png
+          retention-days: 14

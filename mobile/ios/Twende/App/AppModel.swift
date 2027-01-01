@@ -7,6 +7,7 @@ final class AppModel: ObservableObject {
     @Published var role: AccountRole
     @Published var user: PublicUser?
     @Published var overview: Overview?
+    @Published private(set) var overviewError: String?
     @Published var notices: [Notice] = []
     @Published var busy = false
     @Published var restoring = false
@@ -125,9 +126,11 @@ final class AppModel: ObservableObject {
     func reload() async {
         guard let api, user != nil else { return }
         let currentGeneration = generation
+        overviewError = nil
         do {
             let response: Overview = try await api.request("/api/mobile/v1/overview", role: role, query: api.roleQuery(role))
-            guard currentGeneration == generation, response.ok, response.user.role == role else { return }
+            guard currentGeneration == generation else { return }
+            guard response.ok, response.user.role == role else { throw ClientError.invalidResponse }
             overview = response
             user = response.user
             notices = response.notices
@@ -137,7 +140,14 @@ final class AppModel: ObservableObject {
                 shift = shiftResponse
                 if !shiftResponse.sharing { stopLocation() }
             }
-        } catch is CancellationError {} catch { self.error = friendly(error) }
+        } catch is CancellationError {} catch {
+            guard currentGeneration == generation else { return }
+            if overview == nil {
+                overviewError = friendly(error)
+            } else {
+                self.error = friendly(error)
+            }
+        }
     }
 
     func refreshNotices() async {
@@ -181,6 +191,7 @@ final class AppModel: ObservableObject {
         stopLocation()
         user = nil
         overview = nil
+        overviewError = nil
         notices = []
         shift = nil
         selectedBus = nil

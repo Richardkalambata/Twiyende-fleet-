@@ -1,3 +1,4 @@
+import { paymentNotice } from '@/lib/payment-notice';
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { BusControls, RegisterBusForm } from '@/components/owner-forms';
@@ -14,7 +15,7 @@ export default async function BusesPage() {
   return (
     <div className="space-y-4 px-4 py-5 md:px-6">
       <h1 className="text-[28px] font-semibold">Buses</h1>
-      <p className="text-sm text-[#5C6B63]">Buses, plates, routes and default fares are saved for your company. Payments simulated.</p>
+      <p className="text-sm text-[#5C6B63]">Buses, plates, routes and default fares are saved for your company. {paymentNotice()}</p>
       <RegisterBusForm conductors={conductors} />
       <div className="space-y-3">
         {buses.map((bus) => (
