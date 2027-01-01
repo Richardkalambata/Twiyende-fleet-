@@ -47,6 +47,8 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           adb shell svc power stayon true
+          mkdir -p "$RUNNER_TEMP/welcome"
+          adb shell settings put system screen_off_timeout 600000
           results=0
           for flavor in rider fleet; do
             pkg=com.modernmindsettechnologies.twende
@@ -82,6 +84,10 @@ jobs:
                 break
               fi
             done
+            adb exec-out screencap -p > "$RUNNER_TEMP/welcome/$flavor.png"
+            if [ -s "$RUNNER_TEMP/$flavor.xml" ]; then
+              cp "$RUNNER_TEMP/$flavor.xml" "$RUNNER_TEMP/welcome/$flavor.xml"
+            fi
             if [ "$active" = 1 ]; then
               echo "Verified $flavor opened its signed-out UI on Android 35."
             else
@@ -97,4 +103,11 @@ jobs:
           done
           adb emu kill
           exit "$results"
-
+      - name: Retain only the signed-out emulator launch screens
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: twende-android-sign-in
+          path: ${{ runner.temp }}/welcome
+          if-no-files-found: warn
+          retention-days: 1
