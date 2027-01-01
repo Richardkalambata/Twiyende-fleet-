@@ -320,6 +320,13 @@ def select_simulator(inventory: dict) -> tuple[dict, dict]:
     return {**template, 'deviceTypeIdentifier': device_type}, runtime
 
 
+def project_build_number():
+    settings = (IOS_ROOT / 'Config/Shared.xcconfig').read_text(encoding='utf-8')
+    builds = re.findall(r'^CURRENT_PROJECT_VERSION[ \t]*=[ \t]*([1-9][0-9]*)[ \t]*$', settings, re.M)
+    require(len(builds) == 1, 'Expected one build number in Shared.xcconfig.')
+    return builds[0]
+
+
 def inspect_bundle(app: Path, bundle_id: str, source_sha: str) -> dict:
     require(app.is_dir(), 'The native Simulator app was not built or installed.')
     with (app / 'Info.plist').open('rb') as stream:
@@ -327,7 +334,7 @@ def inspect_bundle(app: Path, bundle_id: str, source_sha: str) -> dict:
     expected = {
         'CFBundleIdentifier': bundle_id,
         'CFBundleShortVersionString': '1.0.0',
-        'CFBundleVersion': '1',
+        'CFBundleVersion': project_build_number(),
         'TwendeSourceCommit': source_sha,
         'TwendeAPIBaseURL': OFFICIAL_ORIGIN,
         'DTPlatformName': 'iphonesimulator',
@@ -372,7 +379,7 @@ def build_simulator_companions(temporary: Path, source_sha: str) -> dict[str, tu
                  '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived),
                  'CODE_SIGN_IDENTITY=-', 'AD_HOC_CODE_SIGNING_ALLOWED=YES',
                  'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGN_STYLE=Automatic', 'DEVELOPMENT_TEAM=',
-                 'PROVISIONING_PROFILE_SPECIFIER=', 'MARKETING_VERSION=1.0.0', 'CURRENT_PROJECT_VERSION=1',
+                 'PROVISIONING_PROFILE_SPECIFIER=', 'MARKETING_VERSION=1.0.0', f'CURRENT_PROJECT_VERSION={project_build_number()}',
                  f'TWENDE_SOURCE_COMMIT={source_sha}', f'TWENDE_API_BASE_URL={OFFICIAL_ORIGIN}', 'build'],
                 timeout=SIMULATOR_BUILD_TIMEOUT_SECONDS)
         app = derived / f'Build/Products/Release-iphonesimulator/{scheme}.app'
@@ -460,7 +467,8 @@ def main() -> int:
     require(version(sdk) >= (26,), 'Select Xcode with an iOS Simulator 26 or newer SDK.')
     developer_directory = Path(command(['xcode-select', '-p']).stdout.strip())
     simulator_application = developer_directory / 'Applications/Simulator.app'
-    require(simulator_application.is_dir(), 'The selected Xcode Simulator application is missing.')
+    # Some hosted Xcode images only provide the command-line Simulator tools.
+    command(['xcrun', '--find', 'simctl'])
     command([sys.executable, str(IOS_ROOT / 'scripts/generate-project.py')])
     require(not command(['git', 'diff', '--name-only']).stdout.strip(),
             'Project generation changed tracked source; commit the generated project before capture.')
@@ -485,6 +493,8 @@ def main() -> int:
         try:
             command(['xcrun', 'simctl', 'boot', udid])
             try:
+                if not simulator_application.is_dir():
+                    raise CaptureError('Headless runner. Using simctl without the Simulator GUI.')
                 command(['open', '-a', str(simulator_application), '--args', '-CurrentDeviceUDID', udid], timeout=30)
                 simulator_gui_open_confirmed = True
             except CaptureError as error:
@@ -538,7 +548,7 @@ def main() -> int:
             'workflow_run_url': os.environ.get('TWENDE_BUILD_RUN_URL'),
             'same_source_as_verified_ipas': True,
             'provenance_basis': 'Same workflow commit; capture job requires successful signing and verification of both IPAs.',
-            'build_configuration': 'Release', 'version': '1.0.0', 'build_number': '1',
+            'build_configuration': 'Release', 'version': '1.0.0', 'build_number': project_build_number(),
             'capture_platform': 'iPhone Simulator companion; not the signed device IPA',
             'backend_origin': OFFICIAL_ORIGIN,
             'business_mutations_performed': False, 'location_simulation_used': False,
@@ -549,7 +559,7 @@ def main() -> int:
             'simulator_build_deadline_seconds_per_app': SIMULATOR_BUILD_TIMEOUT_SECONDS,
             'runtime_identifier': runtime['identifier'], 'runtime_version': runtime['version'],
             'runtime_build_version': runtime.get('buildversion'),
-            'simulator_application': str(simulator_application),
+            'simulator_application': str(simulator_application) if simulator_application.is_dir() else None,
             'simulator_gui_open_confirmed': simulator_gui_open_confirmed,
             'simulator_boot_observation': boot_observation,
             'capture_readiness_basis': 'Successful app installation, installed-bundle identity verification, '
@@ -569,7 +579,7 @@ def main() -> int:
     if summary:
         with Path(summary).open('a', encoding='utf-8') as stream:
             stream.write('### Real native Simulator captures — partial set\n\n'
-                         f'Both Welcome screens were captured from source `{source_sha}`, version **1.0.0 (1)**.\n\n'
+                         f'Both Welcome screens were captured from source `{source_sha}`, version **1.0.0 ({project_build_number()})**.\n\n'
                          'These are unedited Simulator companion captures of the same source as the verified signed IPAs, '
                          'not screenshots taken from the device IPAs. Authenticated screenshot sets remain pending. '
                          'Richard has not approved these images; no Apple upload is authorized.\n\n')

@@ -99,13 +99,32 @@ class CaptureBuildOrderTests(unittest.TestCase):
             self.assertEqual(arguments[arguments.index('-destination') + 1], 'generic/platform=iOS Simulator')
             self.assertEqual(arguments[arguments.index('-sdk') + 1], 'iphonesimulator')
             for setting in ['CODE_SIGN_IDENTITY=-', 'AD_HOC_CODE_SIGNING_ALLOWED=YES',
-                            'MARKETING_VERSION=1.0.0', 'CURRENT_PROJECT_VERSION=1',
+                            'MARKETING_VERSION=1.0.0', f'CURRENT_PROJECT_VERSION={CAPTURE.project_build_number()}',
                             'TWENDE_SOURCE_COMMIT=' + SOURCE, 'TWENDE_API_BASE_URL=' + CAPTURE.OFFICIAL_ORIGIN]:
                 self.assertIn(setting, arguments)
             self.assertFalse(any(arg.startswith(('ARCHS=', 'ONLY_ACTIVE_ARCH=')) for arg in arguments))
             derived_paths.append(arguments[arguments.index('-derivedDataPath') + 1])
         self.assertEqual(len(set(derived_paths)), 2)
         self.assertFalse(CAPTURE.OUTPUT.exists())
+
+    def test_headless_runner_still_builds_and_inspects_both_apps(self):
+        (self.developer / 'Applications/Simulator.app').rmdir()
+        with self.assertRaises(StopBeforeDeviceCreation):
+            CAPTURE.main()
+        self.assertEqual([item for step, item in self.events if step == 'inspect'],
+                         ['TwendeRider', 'TwendeFleet'])
+        self.assertFalse(CAPTURE.OUTPUT.exists())
+
+    def test_capture_uses_project_build_and_rejects_ambiguous_versions(self):
+        config = self.folder / 'Config'
+        config.mkdir()
+        with patch.object(CAPTURE, 'IOS_ROOT', self.folder):
+            setting = config / 'Shared.xcconfig'
+            setting.write_text('CURRENT_PROJECT_VERSION = 42\n')
+            self.assertEqual(CAPTURE.project_build_number(), '42')
+            setting.write_text('CURRENT_PROJECT_VERSION = 42\nCURRENT_PROJECT_VERSION = 43\n')
+            with self.assertRaises(CAPTURE.CaptureError):
+                CAPTURE.project_build_number()
 
     def test_second_build_timeout_stops_before_device_creation_or_publication(self):
         self.fail_build = 'TwendeFleet'
